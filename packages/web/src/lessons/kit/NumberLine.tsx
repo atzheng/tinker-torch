@@ -249,33 +249,35 @@ function Line({
                 </g>
               );
             })}
-          {layout.dots.map((d) => {
-            const x = xOf(d.value);
-            // The number goes on the far side from the prediction, clear of the miss.
-            const left = px !== undefined && x <= px;
-            return (
-              <g key={d.i}>
-                <circle
-                  className={styles.dot}
-                  data-testid="numberline-dot"
-                  data-value={d.value}
-                  cx={x}
-                  cy={base - d.up}
-                  r={layout.radius}
-                />
-                {numbers && (
-                  <text
-                    className={left ? `${styles.num} ${styles.left}` : styles.num}
-                    data-testid="numberline-number"
-                    x={x + (left ? -1 : 1) * (layout.radius + 3)}
-                    y={base - d.up}
-                  >
-                    {String(cleanFloat(d.value))}
-                  </text>
-                )}
-              </g>
-            );
-          })}
+          {layout.dots.map((d) => (
+            <circle
+              key={d.i}
+              className={styles.dot}
+              data-testid="numberline-dot"
+              data-value={d.value}
+              cx={xOf(d.value)}
+              cy={base - d.up}
+              r={layout.radius}
+            />
+          ))}
+          {/* After every arc and miss, so that none runs through a number. */}
+          {numbers &&
+            layout.dots.map((d) => {
+              const x = xOf(d.value);
+              // The number goes on the far side from the prediction, clear of the miss.
+              const left = px !== undefined && x <= px;
+              return (
+                <text
+                  key={d.i}
+                  className={left ? `${styles.num} ${styles.left}` : styles.num}
+                  data-testid="numberline-number"
+                  x={x + (left ? -1 : 1) * (layout.radius + 3)}
+                  y={base - d.up}
+                >
+                  {String(cleanFloat(d.value))}
+                </text>
+              );
+            })}
           {px !== undefined && (
             <g className={inside ? undefined : styles.outside} data-testid="numberline-prediction">
               <line className={styles.pred} x1={px} x2={px} y1={10} y2={base} />

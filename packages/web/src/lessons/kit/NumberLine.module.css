@@ -85,6 +85,11 @@
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   dominant-baseline: central;
+  /* A halo of the page's colour keeps the number readable over arcs. */
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4;
+  stroke-linejoin: round;
 }
 
 .left {
