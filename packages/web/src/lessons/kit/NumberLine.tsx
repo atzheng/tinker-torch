@@ -1,14 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { niceTicks, formatTick } from '../../plot/axes.js';
+import { niceTicks } from '../../plot/axes.js';
 import { predictionChain } from '../../plot/histogramPure.js';
 import { axisLabel } from '../../state/names.js';
+import { plainMixed } from '../../state/nodeNames.js';
 import { useStore } from '../../state/store.js';
 import { TexText } from '../../tex/Tex.js';
 import { useParamInfo } from './hooks.js';
 import { arcFlattening, placeDots } from './numberLineLayout.js';
 import { Problem } from './Problem.js';
-import { useKitName, useSliderEdit } from './useSliderEdit.js';
-import { cleanFloat, defaultStep, showValue } from './values.js';
+import { limitProblem, useKitName, useSliderEdit } from './useSliderEdit.js';
+import { cleanFloat, decimalsOf, defaultStep, showValue } from './values.js';
 import styles from './NumberLine.module.css';
 
 /**
@@ -19,7 +20,10 @@ import styles from './NumberLine.module.css';
 export type NumberLineProps = {
   /** The node id of the Bias piece that is the model's prediction. */
   param: string;
-  /** The ends of the axis. Every target value must lie between them. */
+  /**
+   * The ends of the axis, between -100 and 100 (the limit of hand edits). Every target value must
+   * lie between them.
+   */
   min: number;
   max: number;
   /** Default: a 1, 2 or 5 step of about a hundredth of the range. */
@@ -60,6 +64,8 @@ export function NumberLine(props: NumberLineProps) {
   if (!(max > min) || (props.step !== undefined && !(props.step > 0))) {
     return <Problem text="A NumberLine needs min below max and a positive step." />;
   }
+  const outside = limitProblem('NumberLine', min, max);
+  if (outside) return <Problem text={outside} />;
   if (info.problem) return <Problem text={info.problem} />;
   if (!direct) {
     return (
@@ -71,7 +77,10 @@ export function NumberLine(props: NumberLineProps) {
   if (dataset.info.kind !== 'regression') {
     return <Problem text="A NumberLine needs a target that is a number, not a class." />;
   }
-  if (dataset.yTrain.some((y) => y < min || y > max)) {
+  // Stored as float32: a target of 0.1 is not above a max of 0.1.
+  const lo = cleanFloat(min);
+  const hi = cleanFloat(max);
+  if (dataset.yTrain.some((y) => cleanFloat(y) < lo || cleanFloat(y) > hi)) {
     return <Problem text="A NumberLine's min and max must contain every target value." />;
   }
   return (
@@ -81,6 +90,7 @@ export function NumberLine(props: NumberLineProps) {
       step={props.step ?? defaultStep(min, max)}
       value={info.value}
       values={dataset.yTrain}
+      heldOut={dataset.yVal.length}
       label={
         props.label ?? (dataset.info.targetName ? axisLabel(dataset.info.targetName) : undefined)
       }
@@ -88,13 +98,32 @@ export function NumberLine(props: NumberLineProps) {
   );
 }
 
-/** Space left and right of the axis (for the numbers of the end dots), above and below it. */
+/** Least space left and right of the axis, and the space above and below it. */
 const SIDE = 34;
 const TOP = 21;
 const BOTTOM = 20;
 /** Rows of this height and up have room for a number. */
 const NUMBER_GAP = 11;
 const NUMBERS_UP_TO = 60;
+/** A little over the width of one character of a number or tick label. */
+const CHAR_W = 7;
+/** From a dot's centre to its number, at the largest radius. */
+const NUMBER_OFFSET = 10;
+
+/** Round ticks with as many decimals as their spacing needs, few enough not to run together. */
+function axisTicks(min: number, max: number, width: number): { at: number; text: string }[] {
+  for (let count = Math.min(10, Math.floor(width / 60)); ; count--) {
+    const at = niceTicks(min, max, Math.max(1, count));
+    const [a, b] = at;
+    const d = a === undefined || b === undefined ? undefined : decimalsOf(cleanFloat(b - a));
+    const ticks = at.map((t) => ({
+      at: t,
+      text: d === undefined ? String(cleanFloat(t)) : t.toFixed(d),
+    }));
+    const widest = Math.max(0, ...ticks.map((t) => t.text.length)) * CHAR_W + 8;
+    if (count <= 1 || widest * ticks.length <= width) return ticks;
+  }
+}
 
 function Line({
   param,
@@ -103,14 +132,29 @@ function Line({
   step,
   value,
   values,
+  heldOut,
   misses = false,
   title,
   label,
-}: NumberLineProps & { step: number; value: number | undefined; values: Float32Array }) {
+}: NumberLineProps & {
+  step: number;
+  value: number | undefined;
+  values: Float32Array;
+  /** Rows held out for validation: not drawn. */
+  heldOut: number;
+}) {
   const name = useKitName(param, 'bias');
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: 240 });
   const valuesId = useId();
+  const macros = useStore((s) => s.preset?.macros);
+  // Wide enough for the number beside a dot at either end.
+  let side = SIDE;
+  if (values.length <= NUMBERS_UP_TO) {
+    for (const v of values) {
+      side = Math.max(side, NUMBER_OFFSET + String(cleanFloat(v)).length * CHAR_W);
+    }
+  }
 
   useEffect(() => {
     const el = box.current;
@@ -132,13 +176,13 @@ function Line({
     value,
     fraction: (clientX) => {
       const r = box.current?.getBoundingClientRect();
-      return r && r.width > 2 * SIDE ? (clientX - r.left - SIDE) / (r.width - 2 * SIDE) : 0;
+      return r && r.width > 2 * side ? (clientX - r.left - side) / (r.width - 2 * side) : 0;
     },
   });
 
   const { w, h } = size;
-  const axisWidth = Math.max(1, w - 2 * SIDE);
-  const xOf = (v: number) => SIDE + ((v - min) / (max - min)) * axisWidth;
+  const axisWidth = Math.max(1, w - 2 * side);
+  const xOf = (v: number) => side + ((v - min) / (max - min)) * axisWidth;
   const base = Math.max(TOP + 1, h - BOTTOM);
   const height = base - TOP;
   // Arcs stand on the rows, so the rows keep to the lower part and leave the upper to the arcs.
@@ -153,7 +197,7 @@ function Line({
   const inside = prediction !== undefined && prediction >= min && prediction <= max;
   const px = prediction === undefined ? undefined : xOf(Math.min(max, Math.max(min, prediction)));
   const numbers = layout.lanes && layout.gap >= NUMBER_GAP && values.length <= NUMBERS_UP_TO;
-  const ticks = niceTicks(min, max, Math.max(2, Math.min(10, Math.floor(axisWidth / 60))));
+  const ticks = axisTicks(min, max, axisWidth);
 
   return (
     <div className={styles.line} data-testid="numberline" data-param={param}>
@@ -183,19 +227,19 @@ function Line({
         aria-valuenow={
           value === undefined ? min : Number(showValue(Math.min(max, Math.max(min, value)), step))
         }
-        aria-valuetext={shown}
+        aria-valuetext={label === undefined ? shown : `${shown}, ${plainMixed(label, macros)}`}
         aria-disabled={!ready}
         data-testid="numberline-slider"
         data-slider=""
         {...handlers}
       >
         <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-          <line className={styles.axis} x1={SIDE} x2={w - SIDE} y1={base} y2={base} />
-          {ticks.map((t) => (
+          <line className={styles.axis} x1={side} x2={w - side} y1={base} y2={base} />
+          {ticks.map(({ at: t, text }) => (
             <g key={t}>
               <line className={styles.axis} x1={xOf(t)} x2={xOf(t)} y1={base} y2={base + 4} />
               <text className={styles.tick} x={xOf(t)} y={base + 15}>
-                {formatTick(t)}
+                {text}
               </text>
             </g>
           ))}
@@ -267,6 +311,11 @@ function Line({
       {label !== undefined && (
         <div className={styles.label} data-testid="numberline-label">
           <TexText>{label}</TexText>
+        </div>
+      )}
+      {heldOut > 0 && (
+        <div className={styles.label} data-testid="numberline-held-out">
+          {heldOut} validation {heldOut === 1 ? 'row' : 'rows'} not shown
         </div>
       )}
     </div>

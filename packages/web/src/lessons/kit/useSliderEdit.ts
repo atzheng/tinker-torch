@@ -5,7 +5,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { beginWeightEdit, type WeightEdit } from '../../canvas/weightEdit.js';
+import { beginWeightEdit, WEIGHT_LIMIT, type WeightEdit } from '../../canvas/weightEdit.js';
 import { startDrag } from '../../gestures/drag.js';
 import { useNodeName } from '../../state/nodeNames.js';
 import { useStore } from '../../state/store.js';
@@ -17,6 +17,13 @@ import { snapToStep, stepValue } from './values.js';
 export const KEY_IDLE_MS = 600;
 
 type Kind = 'bias' | 'scalew';
+
+/** The sentence for a slider whose ends a hand edit cannot reach, else null. */
+export function limitProblem(part: string, min: number, max: number): string | null {
+  return min >= -WEIGHT_LIMIT && max <= WEIGHT_LIMIT
+    ? null
+    : `A ${part}'s min and max must lie between -${WEIGHT_LIMIT} and ${WEIGHT_LIMIT}.`;
+}
 
 /** The parameter's name: `symbol` as `$...$` or plain text to show, `text` for `aria-label`. */
 export function useKitName(param: string, kind: Kind): { symbol: string; text: string } {

@@ -172,3 +172,57 @@ test('arcs are flattened by one factor, never stretched', () => {
   expect(arcFlattening(100, 200)).toBe(1);
   expect(arcFlattening(400, 100)).toBe(0.5);
 });
+
+const withData = (y: number[], data: object = {}) =>
+  load({
+    ...lineModel,
+    graph: { ...lineModel.graph, data: { ...lineModel.graph.data, n: y.length, ...data } },
+    csv: { ...lineModel.csv, x: y.map((_, i) => [i]), y },
+  });
+
+test('ends beyond the limit of hand edits: a sentence, on a NumberLine and a Dial', async () => {
+  await mount(<NumberLine param="bias" min={15} max={450} />);
+  expect(problem()).toBe("A NumberLine's min and max must lie between -100 and 100.");
+  act(() => root?.render(<Dial param="bias" min={-101} max={55} />));
+  expect(problem()).toBe("A Dial's min and max must lie between -100 and 100.");
+  act(() => root?.render(<Dial param="bias" min={-100} max={100} />));
+  expect(problem()).toBeUndefined();
+});
+
+test('float32 targets on the ends of the range are inside it', async () => {
+  withData([0, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]);
+  await mount(<NumberLine param="bias" min={0} max={0.1} />);
+  expect(problem()).toBeUndefined();
+  act(() => withData([0.7, 1, 1, 1, 1, 1, 1, 1, 1, 1]));
+  act(() => root?.render(<NumberLine key="b" param="bias" min={0.7} max={1} />));
+  expect(problem()).toBeUndefined();
+});
+
+test('tick labels are distinct on a narrow range', async () => {
+  withData(Array.from({ length: 10 }, (_, i) => 50.001 + i * 0.0001));
+  await mount(<NumberLine param="bias" min={50.001} max={50.002} />);
+  const ticks = [...host.querySelectorAll('svg g > line + text')].map((t) => t.textContent);
+  expect(ticks.length).toBeGreaterThan(1);
+  expect(new Set(ticks).size).toBe(ticks.length);
+});
+
+test('the margin holds a long number beside an end dot', async () => {
+  withData([15.12345, 20, 21, 22, 23, 24, 25, 26, 27, 55]);
+  await mount(<NumberLine param="bias" min={15.12345} max={55} />);
+  const first = all('numberline-dot')[0];
+  expect(all('numberline-number')[0]?.textContent).toBe('15.12345');
+  expect(Number(first?.getAttribute('cx'))).toBeGreaterThanOrEqual(10 + 8 * 7);
+});
+
+test('the spoken value has the axis label', async () => {
+  await mount(<NumberLine param="bias" min={15} max={55} step={0.1} label="Time (minutes)" />);
+  expect(slider().getAttribute('aria-valuetext')).toBe('40.0, Time (minutes)');
+});
+
+test('rows held out for validation are counted, only when there are any', async () => {
+  await mount(line);
+  expect(all('numberline-held-out')).toHaveLength(0);
+  act(() => withData(TIMES, { val: 0.3 }));
+  expect(all('numberline-held-out')[0]?.textContent).toBe('3 validation rows not shown');
+  expect(all('numberline-dot')).toHaveLength(7);
+});

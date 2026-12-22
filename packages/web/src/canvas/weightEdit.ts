@@ -42,6 +42,14 @@ export function onStroke(fn: StrokeListener): () => void {
   return () => strokeListeners.delete(fn);
 }
 
+/** The commit of every edit that is open. */
+const openEdits = new Set<() => void>();
+
+/** Ends every hand edit in progress, each kept as its own undo step (before another change). */
+export function commitWeightEdits(): void {
+  for (const commit of [...openEdits]) commit();
+}
+
 export type WeightEdit = {
   /** Value when the edit began. */
   start: number;
@@ -143,13 +151,15 @@ export function beginWeightEdit(t: WeightTarget): WeightEdit | null {
     if (dead || useStore.getState().graph === graph) return;
     dead = true;
     unsub();
+    openEdits.delete(edit.commit);
     if (last !== start && current() === Math.fround(last)) write(start);
   });
   const end = () => {
     dead = true;
     unsub();
+    openEdits.delete(edit.commit);
   };
-  return {
+  const edit: WeightEdit = {
     start,
     set: (v, connected = false) => {
       if (dead) return last;
@@ -180,6 +190,8 @@ export function beginWeightEdit(t: WeightTarget): WeightEdit | null {
       end();
     },
   };
+  openEdits.add(edit.commit);
+  return edit;
 }
 
 /**
