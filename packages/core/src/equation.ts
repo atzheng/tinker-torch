@@ -6,9 +6,14 @@
  * definition line (`h_k = ...`, kind 'def') and is referenced by name; a ŷ node is written
  * `\hat{y}` wherever another line uses it. Under a Mean, per-example names carry the index `i`.
  * A line that does not resolve is omitted. `numeric` repeats the lines with live values.
+ *
+ * A node with a symbol in `names` (lesson names) is written with it: in place of `y`, `x`, `b_k`,
+ * `w_k` or `\mathbf{W}_k` for data and parameter pieces, and as the name of the computed value
+ * (with its own definition line) for any other piece.
  */
 import type { Analysis } from './analyse.js';
 import { parsePort, type DataInfo, type Graph, type Node, type NodeId } from './graph.js';
+import { nameOfNode, type Names } from './names.js';
 import type { HostParams } from './params.js';
 
 export type EquationLine = { lhs: string; rhs: string; kind: 'pred' | 'loss' | 'def' };
@@ -84,9 +89,10 @@ export function modelEquations(
   analysis: Analysis,
   data: DataInfo,
   host?: HostParams,
+  names?: Names,
 ): ModelEquations {
   try {
-    return build(graph, analysis, data, host);
+    return build(graph, analysis, data, host, names);
   } catch {
     return { lines: [] };
   }
@@ -97,6 +103,7 @@ function build(
   analysis: Analysis,
   data: DataInfo,
   host?: HostParams,
+  names?: Names,
 ): ModelEquations {
   const byId = new Map<NodeId, Node>();
   for (const n of graph.nodes) if (!byId.has(n.id)) byId.set(n.id, n);
@@ -126,6 +133,12 @@ function build(
     }
   }
   const unwiredBias = (n: Node) => n.type === 'bias' && !analysis.inputs[n.id]?.['in']?.length;
+  const symbolOf = (id: NodeId): string | undefined => nameOfNode(names, id)?.symbol;
+  /** A named computed value: any piece whose symbol does not already stand for a leaf or a parameter. */
+  const namedValue = (n: Node): string | undefined =>
+    ATOMIC.has(n.type) || ['bias', 'scalew', 'linear'].includes(n.type)
+      ? undefined
+      : symbolOf(n.id);
   const defK = new Map<NodeId, number>();
   for (const id of analysis.order) {
     const n = byId.get(id);
@@ -175,6 +188,8 @@ function build(
       return b.length === 1 ? num(b[0]) : matrix(Array.from(b), b.length, 1);
     };
 
+    const matrixName = (id: NodeId, k: number): string => symbolOf(id) ?? `\\mathbf{W}_{${k}}`;
+
     const inputOf = (id: NodeId, port: string): NodeId => {
       const w = analysis.inputs[id]?.[port]?.[0];
       if (!w) throw new Unresolved();
@@ -185,6 +200,14 @@ function build(
       const n = byId.get(id);
       if (!n || !inOrder.has(id)) throw new Unresolved();
       if (!root) {
+        // A named free parameter is written as its symbol, also where it is a prediction.
+        const free = unwiredBias(n) ? symbolOf(id) : undefined;
+        if (free !== undefined) return { tex: free, prec: ATOM };
+        const named = namedValue(n);
+        if (named !== undefined) {
+          used.add(id);
+          return { tex: sub(`{${named}}`, undefined, idx), prec: ATOM };
+        }
         const p = predIndex.get(id);
         if (p !== undefined) {
           return { tex: sub('\\hat{y}', multi ? String(p) : undefined, idx), prec: ATOM };
@@ -212,6 +235,8 @@ function build(
       });
       switch (n.type) {
         case 'input': {
+          const own = symbolOf(n.id);
+          if (own !== undefined) return { tex: sub(`{${own}}`, undefined, idx), prec: ATOM };
           const nums = n.columns.map((c) => colNumber(c, data));
           if (nums.some((x) => x === null)) throw new Unresolved();
           if (n.columns.length === data.columns.length) {
@@ -228,17 +253,21 @@ function build(
           return { tex: sub('x', s, idx), prec: ATOM };
         }
         case 'column': {
+          const own = symbolOf(n.id);
+          if (own !== undefined) return { tex: sub(`{${own}}`, undefined, idx), prec: ATOM };
           const k = colNumber(n.name, data);
           if (k === null) throw new Unresolved();
           return { tex: sub('x', k, idx), prec: ATOM };
         }
-        case 'target':
-          return { tex: sub('y', undefined, idx), prec: ATOM };
+        case 'target': {
+          const own = symbolOf(n.id);
+          return { tex: sub(own === undefined ? 'y' : `{${own}}`, undefined, idx), prec: ATOM };
+        }
         case 'linear': {
           const k = linearK.get(n.id);
           if (k === undefined) throw new Unresolved();
           const h = one();
-          const W = numeric ? wMat(n.id) : { tex: `\\mathbf{W}_{${k}}`, prec: ATOM };
+          const W = numeric ? wMat(n.id) : { tex: matrixName(n.id, k), prec: ATOM };
           const wh = mul(W.tex, paren(h, ATOM));
           if (!n.bias) return { tex: wh, prec: PROD };
           const b = numeric ? bVec(n.id) : { tex: `\\mathbf{b}_{${k}}`, prec: ATOM };
@@ -246,13 +275,17 @@ function build(
         }
         case 'scalew': {
           const h = one();
-          const w = numeric ? num(host?.[n.id]?.['W']?.[0]) : { tex: weightTex(n.id), prec: ATOM };
+          const w = numeric
+            ? num(host?.[n.id]?.['W']?.[0])
+            : { tex: symbolOf(n.id) ?? weightTex(n.id), prec: ATOM };
           return { tex: mul(w.tex, paren(h, ATOM)), prec: PROD };
         }
         case 'bias': {
           const k = biasK.get(n.id);
           if (k === undefined) throw new Unresolved();
-          const b = numeric ? num(host?.[n.id]?.['b']?.[0]) : { tex: `b_{${k}}`, prec: ATOM };
+          const b = numeric
+            ? num(host?.[n.id]?.['b']?.[0])
+            : { tex: symbolOf(n.id) ?? `b_{${k}}`, prec: ATOM };
           if (unwiredBias(n)) return b;
           return { tex: terms([one().tex, b.tex]), prec: SUM };
         }
@@ -312,7 +345,7 @@ function build(
         case 'weights': {
           const k = linearK.get(n.of);
           if (k === undefined) throw new Unresolved();
-          return numeric ? wMat(n.of) : { tex: `\\mathbf{W}_{${k}}`, prec: ATOM };
+          return numeric ? wMat(n.of) : { tex: matrixName(n.of, k), prec: ATOM };
         }
         case 'norm': {
           const src = byId.get(inputOf(n.id, 'in'));
@@ -328,7 +361,10 @@ function build(
             );
           }
           return {
-            tex: n.kind === 'l2' ? `\\|\\mathbf{W}_{${k}}\\|_2^2` : `\\|\\mathbf{W}_{${k}}\\|_1`,
+            tex:
+              n.kind === 'l2'
+                ? `\\|${matrixName(src.of, k)}\\|_2^2`
+                : `\\|${matrixName(src.of, k)}\\|_1`,
             prec: ATOM,
           };
         }
@@ -345,12 +381,19 @@ function build(
     };
 
     const out: EquationLine[] = [];
+    /** The left side of a pin's line: the pinned value's own symbol when it has one. */
+    const lhsOf = (id: NodeId, fallback: string): string => {
+      const n = byId.get(id);
+      const named = n && namedValue(n);
+      return named === undefined ? fallback : `{${named}}`;
+    };
     preds.forEach((id, i) => {
-      const l = line(multi ? `\\hat{y}_{${i + 1}}` : '\\hat{y}', id, 'pred');
+      const l = line(lhsOf(id, multi ? `\\hat{y}_{${i + 1}}` : '\\hat{y}'), id, 'pred');
       if (l) out.push(l);
     });
     if (graph.loss !== null) {
-      const l = line('L', parsePort(graph.loss).node, 'loss');
+      const at = parsePort(graph.loss).node;
+      const l = line(lhsOf(at, 'L'), at, 'loss');
       if (l) out.push(l);
     }
     // Definitions, earliest first; a definition can pull in earlier ones.
@@ -358,7 +401,12 @@ function build(
     for (let i = analysis.order.length - 1; i >= 0; i--) {
       const id = analysis.order[i] as NodeId;
       if (!used.has(id)) continue;
-      const l = line(sub('h', String(defK.get(id)), false), id, 'def');
+      // A named piece that is also a pin already has its line.
+      const n = byId.get(id);
+      const named = n && namedValue(n);
+      if (named !== undefined && out.some((x) => x.lhs === `{${named}}`)) continue;
+      const lhs = named === undefined ? sub('h', String(defK.get(id)), false) : `{${named}}`;
+      const l = line(lhs, id, 'def');
       if (l) defs.unshift(l);
     }
     return [...defs, ...out];

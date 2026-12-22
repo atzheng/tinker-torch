@@ -1,5 +1,6 @@
 /** Pure helpers for the loss-surface view: axes, range, contours, colour scale, path. No DOM. */
 import type { HostParams, NodeId } from '@tinker/core';
+import { nameOfNode, type Names } from '@tinker/core';
 import { listParams, type CurveParam } from './lossCurve1d.js';
 
 /** Grid points per axis. Fixed (CONTRACTS section 7: about 0.3 ms for two_param, 89 ms for an MLP at n = 500). */
@@ -46,14 +47,21 @@ export function twoParams(
 
 /** Short axis label: "weight" / "bias", prefixed with the node id when the two axes sit on different nodes. */
 /** Axis titles as `$...$` text: `$w_{1}$`, `$b$`, or the node's name before the symbol. */
-export function axisLabels(axes: [SurfaceAxis, SurfaceAxis]): [string, string] {
+export function axisLabels(axes: [SurfaceAxis, SurfaceAxis], names?: Names): [string, string] {
   const sameNode = axes[0].node === axes[1].node;
   const bothW = sameNode && axes[0].tensor === 'W' && axes[1].tensor === 'W';
   const one = (a: SurfaceAxis) => {
     const sym = a.tensor === 'W' ? 'w' : 'b';
     const n = bothW ? `${sym}_{${a.index + 1}}` : sym;
+    const lesson = nameOfNode(names, a.node);
+    // A lesson's symbol stands for the node's weight (a Linear's bias keeps `b`).
+    const hasW = axes.some((x) => x.node === a.node && x.tensor === 'W');
+    if (lesson?.symbol !== undefined && (a.tensor === 'W' || !hasW)) {
+      return bothW ? `\${{${lesson.symbol}}}_{${a.index + 1}}$` : `$${lesson.symbol}$`;
+    }
     // The node id is plain text: a `$` in it would break the pairing, so it is dropped.
-    return sameNode ? `$${n}$` : `${a.node.replace(/\$/g, '')} $${n}$`;
+    const node = lesson?.title ?? a.node.replace(/\$/g, '');
+    return sameNode ? `$${n}$` : `${node} $${n}$`;
   };
   return [one(axes[0]), one(axes[1])];
 }
@@ -224,8 +232,12 @@ export function contourSegments(
  * when the model has fewer than two (tinker-qzd). With exactly two this is the whole model, as
  * `twoParams` finds it; with more the student picks the pair and the rest are held.
  */
-export function surfaceParams(host: HostParams, order: readonly NodeId[]): CurveParam[] | null {
-  const all = listParams(host, order);
+export function surfaceParams(
+  host: HostParams,
+  order: readonly NodeId[],
+  names?: Names,
+): CurveParam[] | null {
+  const all = listParams(host, order, names);
   return all.length >= 2 ? all : null;
 }
 
@@ -235,7 +247,7 @@ export function surfaceParams(host: HostParams, order: readonly NodeId[]): Curve
  * not on the zone rows; falls back to the first two parameters.
  */
 export function defaultPair(params: readonly CurveParam[]): [string, string] {
-  const single = params.filter((p) => !/_\{\d+\}/.test(p.label));
+  const single = params.filter((p) => !(p.multi ?? /_\{\d+\}/.test(p.label)));
   const pool = single.length >= 2 ? single : params;
   return [pool[0]?.key ?? '', pool[1]?.key ?? ''];
 }
@@ -290,8 +302,9 @@ export function shownSurfaceParams(
   host: HostParams,
   order: readonly NodeId[],
   ui: readonly string[] | undefined,
+  names?: Names,
 ): CurveParam[] | null {
-  const ps = surfaceParams(host, order);
+  const ps = surfaceParams(host, order, names);
   if (!ps) return null;
   return ps.length === 2 || ui?.includes('panel-surface') === true ? ps : null;
 }

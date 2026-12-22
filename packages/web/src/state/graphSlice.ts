@@ -8,7 +8,7 @@ import {
   type Show,
 } from '@tinker/core';
 import scalarPreset from '../presets/scalar.json';
-import type { ActivePreset, PresetSlice } from './presetSlice.js';
+import { presetKey, pruneNames, type ActivePreset, type PresetSlice } from './presetSlice.js';
 
 export type { EditResult };
 
@@ -104,7 +104,7 @@ export const createGraphSlice: StateCreator<GraphSlice & PresetSlice, [], [], Gr
             promptDismissed: false,
             loadEpoch: get().loadEpoch + 1,
           }
-        : {}),
+        : { preset: pruneNames(current, graph, edit.graph) }),
       canUndo: true,
       canRedo: false,
       error: null,
@@ -133,7 +133,7 @@ export const createGraphSlice: StateCreator<GraphSlice & PresetSlice, [], [], Gr
       startParams: pastStarts[pastStarts.length - 1] ?? null,
       preset: prevPreset,
       show: prevShow,
-      ...(prevPreset !== preset ? { promptDismissed: false } : {}),
+      ...(presetKey(prevPreset) !== presetKey(preset) ? { promptDismissed: false } : {}),
       canUndo: nextPast.length > 0,
       canRedo: true,
       error: null,
@@ -160,7 +160,7 @@ export const createGraphSlice: StateCreator<GraphSlice & PresetSlice, [], [], Gr
       startParams: futureStarts[futureStarts.length - 1] ?? null,
       preset: nextPreset,
       show: nextShow,
-      ...(nextPreset !== preset ? { promptDismissed: false } : {}),
+      ...(presetKey(nextPreset) !== presetKey(preset) ? { promptDismissed: false } : {}),
       future: nextFuture,
       canUndo: true,
       canRedo: nextFuture.length > 0,

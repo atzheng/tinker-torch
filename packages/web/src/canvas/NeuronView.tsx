@@ -20,6 +20,7 @@ import { SvgTex } from '../tex/Tex.js';
 import {
   NodeShell,
   NodeShapeContext,
+  NodeIdContext,
   bodyRadius,
   roleOfNode,
   shapeOfNode,
@@ -43,6 +44,8 @@ import { CategoryDialMark } from './CategoryDialMark.js';
 import { weightDragHandlers } from './weightEdit.js';
 import { hostShape } from '../state/hostShape.js';
 import { lockedIds } from '../state/locks.js';
+import { useNodeAria, useNodeName } from '../state/nodeNames.js';
+import { SvgName } from './SvgName.js';
 import { useStore } from '../state/store.js';
 import type { Selection } from '../state/viewSlice.js';
 
@@ -191,6 +194,7 @@ function UnitCircle(p: { kind: NeuronLayout['units'][number]['kind']; node: Node
 export function NeuronView(p: NeuronViewProps) {
   const { graph, analysis, layout, scale } = p;
   const hitPx = p.coarse ? 32 : 20;
+  const ariaOf = useNodeAria();
   const lockedList = useStore((s) => s.preset?.locked);
   const lockedSet = new Set(lockedList ?? []);
   const [hover, setHover] = useState<{ k: number; x: number; y: number } | null>(null);
@@ -360,7 +364,7 @@ export function NeuronView(p: NeuronViewProps) {
             className="tk-node"
             role="button"
             tabIndex={0}
-            aria-label={`${node.type} ${node.id}`}
+            aria-label={ariaOf(node.id, node.type)}
             aria-pressed={nodeSelected}
             onPointerDown={pointerDownWith({
               onTap: () => p.select({ kind: 'node', id: node.id }),
@@ -392,9 +396,11 @@ export function NeuronView(p: NeuronViewProps) {
             {units ? (
               <UnitColumnName node={node} w={box.w} scale={scale} />
             ) : (
-              <NodeShapeContext.Provider value={shape}>
-                <BoxDrawing node={node} box={box} p={p} />
-              </NodeShapeContext.Provider>
+              <NodeIdContext.Provider value={node.id}>
+                <NodeShapeContext.Provider value={shape}>
+                  <BoxDrawing node={node} box={box} p={p} />
+                </NodeShapeContext.Provider>
+              </NodeIdContext.Provider>
             )}
             {lockedSet.has(node.id) && <LockBadge x={box.w - 2} y={2} />}
           </g>
@@ -492,6 +498,20 @@ const UNIT_COLUMN_NAME: Partial<Record<Node['type'], string>> = {
 /** The name of a piece drawn as a column of units, centred in the strip the layout reserves above it. */
 function UnitColumnName({ node, w, scale }: { node: Node; w: number; scale: number }) {
   const text = node.type === 'activation' ? ACTIVATION_LABEL[node.fn] : UNIT_COLUMN_NAME[node.type];
+  const named = useNodeName(node.id);
+  if (named) {
+    return (
+      <SvgName
+        name={named}
+        className="tk-name"
+        x={w / 2}
+        y={LAYOUT.unitLabelH - 6}
+        width={LAYOUT.unitNameW}
+        middle
+        testid={`unit-name-${node.id}`}
+      />
+    );
+  }
   if (!text) return null;
   const name = fitName(scale, text, LAYOUT.unitNameW, 13, 16);
   return (

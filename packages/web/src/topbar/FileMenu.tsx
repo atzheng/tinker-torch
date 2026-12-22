@@ -41,6 +41,8 @@ export function saveText(withWeights: boolean): string {
   if (preset.instructions !== undefined) doc['instructions'] = preset.instructions;
   if (preset.labels) doc['labels'] = preset.labels;
   if (preset.options) doc['options'] = preset.options;
+  if (preset.names) doc['names'] = preset.names;
+  if (preset.macros) doc['macros'] = preset.macros;
   if (preset.checks !== undefined) doc['checks'] = preset.checks;
   if (preset.locked.length > 0) doc['locked'] = preset.locked;
   const { show } = useStore.getState();
@@ -103,6 +105,8 @@ export function loadParsed(file: SaveFile | Preset): { ok: boolean; message: str
     if (file.prompt !== undefined) active.prompt = file.prompt;
     if (file.instructions !== undefined) active.instructions = file.instructions;
     if (file.labels !== undefined) active.labels = file.labels;
+    if (file.names !== undefined) active.names = file.names;
+    if (file.macros !== undefined) active.macros = file.macros;
     if (file.options !== undefined) active.options = file.options;
     if (file.checks !== undefined) active.checks = file.checks;
   }

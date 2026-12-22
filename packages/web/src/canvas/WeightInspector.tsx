@@ -4,6 +4,8 @@ import { TexText, plainOf } from '../tex/Tex.js';
 import { useAnalysis, useWeights } from '../state/derived.js';
 import { hostShape } from '../state/hostShape.js';
 import { useStore } from '../state/store.js';
+import { useNodeName } from '../state/nodeNames.js';
+import { NodeRef } from './NodeLabel.js';
 import { pointerDownWith } from './tap.js';
 import { ValueField } from './ValueField.js';
 import { weightDragHandlers, type WeightTarget } from './weightEdit.js';
@@ -195,6 +197,7 @@ const Panel = memo(function Panel({ node }: { node: Node }) {
   const canTrain = useStore((s) => s.canTrain);
   const preset = useStore((s) => s.preset);
   const close = useStore((s) => s.openWeights);
+  const named = useNodeName(node.id)?.text ?? node.id;
   // The paused / initial weights; while a run goes the throttled snapshot replaces them.
   const initial = useWeights(analysis, false);
   const live = useThrottledHost(LIVE_MS);
@@ -252,8 +255,7 @@ const Panel = memo(function Panel({ node }: { node: Node }) {
   const valueAt = (c: Cell): number | undefined =>
     grid ? (c.kind === 'W' ? grid.W?.[c.i * grid.cols + c.j] : grid.b?.[c.j]) : undefined;
   const nameOf = (c: Cell): string => {
-    if (node.type !== 'linear')
-      return node.type === 'scalew' ? `Weight ${node.id}` : `Bias ${node.id}`;
+    if (node.type !== 'linear') return node.type === 'scalew' ? `Weight ${named}` : `Bias ${named}`;
     return c.kind === 'W'
       ? `${plainOf(names[c.i] ?? `input ${c.i}`)} to unit ${c.j}`
       : `bias of unit ${c.j}`;
@@ -276,7 +278,7 @@ const Panel = memo(function Panel({ node }: { node: Node }) {
         {'×'}
       </button>
       <h2 className="tk-inspector-title">
-        {title} <code>{node.id}</code>
+        {title} <NodeRef id={node.id} />
         {grid && node.type === 'linear' && (
           <span className="tk-muted">
             {' '}
@@ -296,7 +298,7 @@ const Panel = memo(function Panel({ node }: { node: Node }) {
             className="tk-wscroll"
             data-testid="weights-grid"
             role="grid"
-            aria-label={`${title} of ${node.id}`}
+            aria-label={`${title} of ${named}`}
             style={{ '--wcols': cols } as CSSProperties}
           >
             <div className="tk-wrow tk-whead" role="row">

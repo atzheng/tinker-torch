@@ -26,6 +26,7 @@ import {
 import { useUiLabel } from '../state/disclosure.js';
 import { useStore } from '../state/store.js';
 import type { CurveParam } from '../plot/lossCurve1d.js';
+import { plainMixed } from '../state/nodeNames.js';
 import styles from './Results.module.css';
 
 /**
@@ -37,9 +38,10 @@ export function LossSurface() {
   const host = useStore((s) => s.host);
   const order = useStore((s) => s.analysis.order);
   const ui = useStore((s) => s.show?.ui);
+  const names = useStore((s) => s.preset?.names);
   const params = useMemo(
-    () => (host ? shownSurfaceParams(host, order, ui) : null),
-    [host, order, ui],
+    () => (host ? shownSurfaceParams(host, order, ui, names) : null),
+    [host, order, ui, names],
   );
   if (!host || !params) return null;
   return <Surface params={params} hostKey={host} />;
@@ -139,7 +141,9 @@ function Surface({ params, hostKey }: { params: CurveParam[]; hostKey: object })
     // `axes` only changes with the graph; the array is rebuilt on every host, so it is not a dep
   }, [range, pairKey, evalKey, dataset, graph, canTrain, lossSurface]);
 
-  const [labelA, labelB] = showPickers ? pairLabels(pair) : axisLabels(axes);
+  const names = useStore((s) => s.preset?.names);
+  const macros = useStore((s) => s.preset?.macros);
+  const [labelA, labelB] = showPickers ? pairLabels(pair) : axisLabels(axes, names);
 
   const draw: DrawFn = (ctx, w, h, c) => {
     if (!range) return;
@@ -260,7 +264,9 @@ function Surface({ params, hostKey }: { params: CurveParam[]; hostKey: object })
               >
                 {params.map((p) => (
                   <option key={p.key} value={p.key}>
-                    {p.label.replace(/\$/g, '').replace(/[{}]/g, '')}
+                    {p.named
+                      ? plainMixed(p.label, macros)
+                      : p.label.replace(/\$/g, '').replace(/[{}]/g, '')}
                   </option>
                 ))}
               </select>

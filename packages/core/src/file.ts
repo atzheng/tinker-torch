@@ -3,6 +3,7 @@ import { parseChecks, type Check } from './checks.js';
 import type { JsonParams } from './params.js';
 import { PALETTE } from './registry.js';
 import { shownTabs } from './viewPartition.js';
+import { parseMacros, parseNames, type Macros, type Names } from './names.js';
 import { parseEmbeddedCsv, type EmbeddedCsv } from './data/csvEmbed.js';
 
 export type SaveFile = {
@@ -55,6 +56,10 @@ export type Preset = SaveFile & {
   show?: Show;
   /** Label overrides by `UI_IDS` id (CONTRACTS.md section 12). Plain text, 1 to `LABEL_MAX_LENGTH` characters. */
   labels?: Record<string, string>;
+  /** Symbols and titles of nodes (CONTRACTS.md section 12, "Node names"). */
+  names?: Names;
+  /** KaTeX macros that `names` and every other TeX string of this preset may use. */
+  macros?: Macros;
   /** Initial state of panel option controls (CONTRACTS.md section 12): `OPTION_BOOL_IDS` take true/false, `loss-mode` a mode name. */
   options?: Record<string, boolean | string>;
 };
@@ -279,6 +284,8 @@ export function parseFile(json: unknown): ParseFileResult {
     'locked' in json ||
     'show' in json ||
     'labels' in json ||
+    'names' in json ||
+    'macros' in json ||
     'options' in json
   ) {
     const { title, prompt, locked } = json;
@@ -319,12 +326,18 @@ export function parseFile(json: unknown): ParseFileResult {
     if (typeof shown === 'string') return fail(shown);
     const labels = parseLabels(json['labels']);
     if (typeof labels === 'string') return fail(labels);
+    const names = parseNames(json['names'], new Set(g.graph.nodes.map((n) => n.id)));
+    if (typeof names === 'string') return fail(names);
+    const macros = parseMacros(json['macros']);
+    if (typeof macros === 'string') return fail(macros);
     const options = parseOptions(json['options']);
     if (typeof options === 'string') return fail(options);
     const preset: Preset = { ...file, title };
     if (shown) preset.show = shown;
     if (options) preset.options = options;
     if (labels) preset.labels = labels;
+    if (names) preset.names = names;
+    if (macros) preset.macros = macros;
     if (prompt !== undefined) preset.prompt = prompt;
     if (instr !== undefined) preset.instructions = instr as string[];
     if (checks !== undefined) preset.checks = checks;

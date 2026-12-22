@@ -865,6 +865,31 @@ A preset's `labels` renames controls and readouts: `{ "lr-slider": "Step size", 
 
 Labels travel with the preset: they live in `ActivePreset.labels` (so undo of a file load restores them, a plain file or new graph clears them) and Save writes them back. Components read a label with `useUiLabel(id, defaultText)`; a later bead that makes another control renamable adds its id to `LABEL_IDS` and uses the hook.
 
+### Node names (`names`, `macros`, tinker-80n.1)
+
+```ts
+Preset.names?: Record<NodeId, { symbol?: string; title?: string }>;  // core/names.ts
+Preset.macros?: Record<string, string>;                              // KaTeX: { "\\ph": "{\\color{#699C52}\\hat p}" }
+nameOfNode, titleLabel, symbolLabel, plainLabel, texToPlain         // core/names.ts
+useNodeName(id): { symbol?, title?, macros, text } | undefined      // web/state/nodeNames.ts
+texHtml(src: string, macros?: Macros): string                       // web/tex/Tex.tsx; cached per (macros, src)
+modelEquations(graph, analysis, data, host?, names?)
+listParams(host, order, names?)
+```
+
+`symbol` is TeX without dollars; `title` is plain text. `labels` renames controls; `names` renames nodes. Lessons and other views must ask these helpers, never build a name from an id or type.
+
+- **Places that name the piece** (canvas block name, inspector heading and node references, stubs, neuron column names): title, else symbol, else the default.
+- **Places that name a quantity** (value pill, equations, parameter labels on axes, pickers and step log headers, the Target's `y` on plot axes): the symbol replaces `b_k`, `w_k`, `\mathbf{W}_k`, `y`, `x`; a title alone leaves the symbol, except that it replaces the piece name in `bias $b$`. A Linear's symbol names its W; its bias keeps `b`. A symbol on any other piece names its computed value, which then gets its own equation line. A named unwired Bias is written as its symbol also where it is the prediction.
+- **The loss node's** name (symbol, else title) replaces "loss" on the 1-D curve's axis and legend and in the step log column.
+- **The prediction** column of the step log takes the pinned value's symbol, else `ŷ`; it is left out when the prediction is a named unwired Bias, which has that column already. The ŷ picker lists plain names. A named stub on the other tab shows the name also for a prediction.
+- **Where TeX cannot be drawn** (`aria-label`, `<option>`, canvas and SVG text): the title, else `texToPlain(symbol, macros)`, a best-effort reading (`\ph(\text{late})` gives `p̂(late)`) that never contains a backslash. Raw TeX is never shown.
+- **Unchanged:** the Code tab (Python names from ids), issue and error sentences (they quote ids), piece reference cards, the ŷ and L pin marks, the scalar-equivalence label, dataset column names.
+
+Validation (`parseFile`, one sentence each): `names` keys are ids of nodes in the graph (never `__proto__`, `constructor`, `prototype`); each value has `symbol`, `title` or both and nothing else; both are non-empty text, symbol at most 80 characters and title 40; a symbol has no `$`, a title no `$` or `\`. `macros`: at most 32, names are a backslash and letters, bodies non-empty, at most 200 characters, no `$`. Neither a symbol nor a macro body may use `\def`, `\let`, `\newcommand` and the like, and a macro may not reach itself. KaTeX runs with `trust: false`, KaTeX's default expansion limit, `maxSize: 50`, a copy of the macros, and any throw shows the reduced text as an error. A preset's macros apply to all of its TeX (prompt, instructions, names).
+
+`names` and `macros` live in `ActivePreset` (undo, redo, Save and share links keep them; loading another file or a new graph drops them). An edit that removes a node, or replaces it with another type of piece under its id, drops its name in the same store update (`pruneNames`, `state/presetSlice.ts`), so a new piece that reuses the id does not get it and undo brings node and name back together. The pruned preset is a copy that keeps the original as `origin`; compare presets by `presetKey`, not by object.
+
 ### Panel option defaults (`options`, tinker-59r)
 
 ```ts

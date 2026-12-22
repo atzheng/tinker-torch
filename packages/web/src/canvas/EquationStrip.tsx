@@ -58,6 +58,7 @@ const Line = ({ l, numeric }: { l: EquationLine; numeric?: boolean }) => (
 export function EquationStrip(p: { graph: Graph; analysis: Analysis }) {
   const [open, setOpen] = useState(true);
   const info = useStore((s) => s.dataInfo);
+  const names = useStore((s) => s.preset?.names);
   const trained = useFrameHost();
   // Values are only needed for numeric lines: skip them when closed or when the model is too big.
   const numeric = open && wantsNumeric(p.graph, p.analysis);
@@ -72,8 +73,8 @@ export function EquationStrip(p: { graph: Graph; analysis: Analysis }) {
   }, [numeric, p.analysis, seed]);
   const host = numeric ? (trained ?? initial) : undefined;
   const eq = useMemo(
-    () => modelEquations(p.graph, p.analysis, info, host),
-    [p.graph, p.analysis, info, host],
+    () => modelEquations(p.graph, p.analysis, info, host, names),
+    [p.graph, p.analysis, info, host, names],
   );
   if (eq.lines.length === 0) return null;
   return (
