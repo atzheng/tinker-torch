@@ -138,6 +138,7 @@ Import only `react`, files in your own folder, and `../kit/index.js`. Lint enfor
 | `Examples` | one cell per training example |
 | `ModelCanvas` | the model drawn as a graph; give it room |
 | `Swap` | radio buttons that choose which piece feeds an input, such as squared or absolute error: `into`, `options` of `{ from, label }`, `title`. Every `from` piece is in the model; only the chosen one is wired to `into`. Lock `into`: the control still rewires it |
+| `EditButtons` | Undo, Redo and Reset buttons for touch screens; Reset puts the model and start values back as the lesson opened, and can be undone. `undo`, `redo`, `reset`: `false` leaves one out |
 | `useParam(id)` | `{ value, set, problem }` for one parameter |
 | `useLoss()` | the mean training loss, or `undefined` |
 

@@ -11,4 +11,5 @@ export { Examples, type ExamplesProps } from './Examples.js';
 export { NumberLine, type NumberLineProps } from './NumberLine.js';
 export { ModelCanvas } from './ModelCanvas.js';
 export { Swap, type SwapOption, type SwapProps } from './Swap.js';
+export { EditButtons, type EditButtonsProps } from './EditButtons.js';
 export { useLoss, useParam } from './hooks.js';

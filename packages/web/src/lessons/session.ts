@@ -10,6 +10,8 @@ import {
   loadRealSet,
   parseFile,
   saveCsvRegistry,
+  type Graph,
+  type HostParams,
 } from '@tinker/core';
 import { create } from 'zustand';
 import { useStore, type Store } from '../state/store.js';
@@ -159,9 +161,55 @@ function loadModel(file: Parameters<typeof loadParsed>[0]): string | null {
   return r.message;
 }
 
+/** The open lesson as it opened: what `resetLesson` goes back to. */
+let opening: {
+  file: Parameters<typeof loadParsed>[0];
+  graph: Graph;
+  graphText: string;
+  host: HostParams | null;
+} | null = null;
+
+const sameValues = (a: Float32Array | undefined, b: Float32Array | undefined): boolean =>
+  a === b ||
+  (a !== undefined && b !== undefined && a.length === b.length && a.every((v, i) => v === b[i]));
+
+/**
+ * Whether the model and its parameters are as the open lesson loaded them (true with no lesson:
+ * there is nothing to reset). Selection, undo history and what a `LossCurve` painted do not count.
+ */
+export function atLessonStart(graph: Graph, host: HostParams | null): boolean {
+  if (!opening) return true;
+  // An undo gives back the very object; a reset, or an edit taken back, an equal one.
+  if (graph !== opening.graph && JSON.stringify(graph) !== opening.graphText) return false;
+  const start = opening.host;
+  if (!start || !host) return start === host;
+  const ids = Object.keys(start);
+  return (
+    ids.length === Object.keys(host).length &&
+    ids.every(
+      (id) => sameValues(start[id]?.W, host[id]?.W) && sameValues(start[id]?.b, host[id]?.b),
+    )
+  );
+}
+
+/**
+ * Back to the lesson as it opened: the file's graph and the start values, with a fresh run from the
+ * file's seed. It is a load of the model, so it is one undo step, and undoing it gives back the
+ * student's graph and weights (with the steps before it). Unlike the app's Reset (`trainSlice.reset`),
+ * which keeps the graph and draws a new seed. Nothing happens when already at the start. A hand
+ * edit still open must be ended first (the caller's job).
+ */
+export function resetLesson(): void {
+  const { graph, host, select } = useStore.getState();
+  if (!opening || atLessonStart(graph, host)) return;
+  select(null);
+  loadParsed(opening.file);
+}
+
 /** Shows the lesson `slug`. A later call (or `closeLesson`) makes a slower load give up. */
 export async function openLesson(slug: string): Promise<void> {
   const key = ++generation;
+  opening = null;
   const fail = (message: string) =>
     useLessonStore.setState({ current: { slug, key, status: 'failed', message } });
   useLessonStore.setState({ current: { slug, key, status: 'loading' } });
@@ -180,6 +228,8 @@ export async function openLesson(slug: string): Promise<void> {
     }
     const problem = loadModel(parsed.file);
     if (problem) return void fail(INVALID_MODEL + problem);
+    const { graph, host } = useStore.getState();
+    opening = { file: parsed.file, graph, graphText: JSON.stringify(graph), host };
     useLessonStore.setState({ current: { slug, key, status: 'ready', lesson } });
   } catch (e) {
     console.error(e);
@@ -192,6 +242,7 @@ export function closeLesson(): void {
   generation += 1;
   // The view goes first, so it never renders the app's own graph.
   useLessonStore.setState({ current: null });
+  opening = null;
   putBack();
 }
 

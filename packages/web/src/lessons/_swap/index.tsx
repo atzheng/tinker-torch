@@ -1,5 +1,6 @@
 import {
   Dial,
+  EditButtons,
   Examples,
   Loss,
   LossCurve,
@@ -15,7 +16,8 @@ import model from './model.json';
 function View() {
   return (
     <Split sizes={[3, 2]}>
-      <Stack sizes={['auto', 'auto', 'auto', 1]}>
+      <Stack sizes={['auto', 'auto', 'auto', 'auto', 1]}>
+        <EditButtons />
         <Dial param="bias" min={15} max={55} step={0.1} />
         <Swap
           title="Loss of each delivery"

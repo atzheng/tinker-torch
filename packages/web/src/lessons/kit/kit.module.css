@@ -162,3 +162,49 @@
     min-height: 44px;
   }
 }
+
+.editButtons {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: 2px var(--sp-2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.editButton {
+  min-width: 44px;
+  min-height: 32px;
+  padding: 0 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.editButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.editButton[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Over the theme's hover and press looks, which only skip `:disabled`. The text alone is faded,
+   so the focus ring stays clear on a button that has nothing to do. */
+.editButtons .editButton[aria-disabled='true'] {
+  color: color-mix(in srgb, var(--ctl-fg) 35%, transparent);
+  border-color: var(--ctl-border);
+  background: var(--ctl-fill);
+}
+
+.editArrow {
+  font-size: 24px;
+  line-height: 1;
+}
+
+@media (pointer: coarse) {
+  .editButton {
+    min-height: 44px;
+  }
+}
