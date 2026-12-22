@@ -1,3 +1,4 @@
+import { nameOfNode, plainLabel } from '@tinker/core';
 import { useStore } from '../state/store.js';
 import { plotIndex, predictionNodes } from '../state/plotPrediction.js';
 import { clearOverlay } from './resampleStore.js';
@@ -12,6 +13,8 @@ export function PredictionPicker() {
   const pick = useStore((s) => s.plotPrediction);
   const set = useStore((s) => s.setPlotPrediction);
   const nodes = predictionNodes(graph);
+  const names = useStore((s) => s.preset?.names);
+  const macros = useStore((s) => s.preset?.macros);
   if (nodes.length < 2) return null;
   const current = nodes[plotIndex(graph, pick)] ?? '';
   return (
@@ -29,7 +32,7 @@ export function PredictionPicker() {
       >
         {nodes.map((id) => (
           <option key={id} value={id}>
-            {id}
+            {plainLabel(nameOfNode(names, id), macros) ?? id}
           </option>
         ))}
       </select>

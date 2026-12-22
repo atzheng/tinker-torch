@@ -4,6 +4,7 @@ import { TexText, plainOf } from '../tex/Tex.js';
 import { useAnalysis, useWeights } from '../state/derived.js';
 import { useUiShown } from '../state/disclosure.js';
 import { hostShape } from '../state/hostShape.js';
+import { useNodeName } from '../state/nodeNames.js';
 import { useStore } from '../state/store.js';
 import { inlineFits, shapeText, unitLabel } from './inspectorMatrixPure.js';
 import { LIVE_MS, useThrottledHost } from './WeightInspector.js';
@@ -25,6 +26,7 @@ export const InspectorMatrix = memo(function InspectorMatrix({ node }: { node: N
   const initial = useWeights(analysis, false);
   const live = useThrottledHost(LIVE_MS);
   const host = live ?? initial;
+  const named = useNodeName(node.id)?.text ?? node.id;
   const inW = analysis.inWidth[node.id];
   const grid = useMemo(
     () =>
@@ -78,7 +80,7 @@ export const InspectorMatrix = memo(function InspectorMatrix({ node }: { node: N
       className="tk-imatrix"
       data-testid="inspector-matrix"
       role="grid"
-      aria-label={`Weights of ${node.id}`}
+      aria-label={`Weights of ${named}`}
       style={{ '--icols': cols } as CSSProperties}
     >
       <div className="tk-imrow" role="row">

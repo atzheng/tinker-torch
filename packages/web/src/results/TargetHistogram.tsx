@@ -18,6 +18,8 @@ import {
 import { useUiLabel, useUiOption, useUiShown } from '../state/disclosure.js';
 import { plotIndex } from '../state/plotPrediction.js';
 import { useStore } from '../state/store.js';
+import { useNodeName, useTargetSymbol } from '../state/nodeNames.js';
+import { Tex } from '../tex/Tex.js';
 import { axisLabel } from '../state/names.js';
 import { GRID_N } from './FitPlot.js';
 import styles from './Results.module.css';
@@ -70,6 +72,8 @@ export function TargetHistogram() {
   const predNode = (graph.predictions[plotIndex(graph, pick)] ?? '').split('.')[0] ?? '';
   const chain = useMemo(() => predictionChain(graph, predNode), [graph, predNode]);
   const sig = chain.param?.sigmoid ?? false;
+  const predName = useNodeName(predNode ?? undefined)?.symbol;
+  const targetSymbol = useTargetSymbol();
   const locked = useStore((s) => s.preset?.locked?.includes(chain.param?.node ?? '') ?? false);
   const frozen = running || locked; // a drag would be refused: show it before the press
 
@@ -226,7 +230,7 @@ export function TargetHistogram() {
         <span className={styles.title}>{panelTitle}</span>
         {yhat !== null && (
           <span className={styles.readout} data-testid="histogram-yhat">
-            {sig ? 'p' : 'ŷ'} = {fmt(yhat)}
+            {predName ? <Tex src={predName} /> : sig ? 'p' : 'ŷ'} = {fmt(yhat)}
           </span>
         )}
         {squares && yhat !== null && (
@@ -257,7 +261,15 @@ export function TargetHistogram() {
       >
         <canvas ref={ref} aria-label="Target histogram" />
         <AxisLabels
-          x={binary ? '$y$' : target ? axisLabel(target) : '$y$'}
+          x={
+            targetSymbol !== undefined
+              ? `$${targetSymbol}$`
+              : binary
+                ? '$y$'
+                : target
+                  ? axisLabel(target)
+                  : '$y$'
+          }
           y={squares ? '' : 'count'}
         />
       </div>

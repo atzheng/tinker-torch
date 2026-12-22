@@ -1,4 +1,6 @@
+import { texToPlain } from '@tinker/core';
 import { useStore } from '../state/store.js';
+import { useNodeName } from '../state/nodeNames.js';
 import { SvgTex } from '../tex/Tex.js';
 import { pointerDownWith } from './tap.js';
 import { fmtWeight } from './pure.js';
@@ -33,9 +35,17 @@ export function ScalarValuePill(p: {
 }) {
   const v = p.value;
   const selected = useStore((s) => s.selection?.kind === 'node' && s.selection.id === p.node);
+  const named = useNodeName(p.node);
+  const symbol = named?.symbol;
   if (v === undefined) return null;
-  const x = 12;
-  const pw = p.w - 12 - 20; // keeps 20 units clear of the right edge (the output handle)
+  // keeps 20 units clear of the right edge (the output handle), unless a lesson's symbol needs the
+  // room: then the drawn pill (not its press area) takes nearly the whole width.
+  const x = symbol === undefined ? 12 : 4;
+  const pw = symbol === undefined ? p.w - 12 - 20 : p.w - 8;
+  // About 7.2 units a character at size 12, so a long symbol is drawn smaller rather than cut.
+  const chars =
+    symbol === undefined ? 0 : texToPlain(symbol, named?.macros).replace(/\p{M}/gu, '').length + 7;
+  const fontSize = chars === 0 ? FS : Math.max(7, Math.min(FS, (FS * pw) / (chars * 7.2)));
   const cy = p.h - 5 - PH / 2;
   const kind = p.kind ?? 'bias';
   const hit = pillHit(p.w, p.h, p.scale);
@@ -54,10 +64,10 @@ export function ScalarValuePill(p: {
       <rect className="tk-hit" x={hit.x} y={hit.y} width={hit.w} height={hit.h} />
       <rect className="tk-wpill-bg" x={x} y={cy - PH / 2} width={pw} height={PH} rx={PH / 2} />
       <SvgTex
-        src={`$${kind === 'bias' ? 'b' : 'w'}$${NBSP}=${NBSP}${fmtWeight(v)}`}
+        src={`$${symbol ?? (kind === 'bias' ? 'b' : 'w')}$${NBSP}=${NBSP}${fmtWeight(v)}`}
         mixed
         box={{ x, y: cy - PH / 2, width: pw, height: PH }}
-        fontSize={FS}
+        fontSize={fontSize}
         align="center"
         className="tk-wpill-tex"
       />

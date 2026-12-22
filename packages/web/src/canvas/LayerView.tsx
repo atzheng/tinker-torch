@@ -46,9 +46,12 @@ import {
   shapeOfNode,
   bodyRadius,
   NodeShapeContext,
+  NodeIdContext,
   NODE_RADIUS,
   PORT_R,
 } from './drawings/NodeShell.js';
+import { useNodeAria, useNodeName } from '../state/nodeNames.js';
+import { SvgName } from './SvgName.js';
 import { LockBadge } from './drawings/LockBadge.js';
 
 export type LayerViewProps = {
@@ -108,12 +111,17 @@ for (const e of PALETTE) {
 function GhostBody(props: { node: Node; w: number; h: number; pred: boolean; tab: SplitTab }) {
   const { node, w, h, pred, tab } = props;
   const where = tab === 'loss' ? 'Loss' : 'Model';
+  const named = useNodeName(node.id);
   return (
     <g className="tk-ghost-body" data-testid={`ghost-${node.id}`} data-tab={tab}>
       <rect className="tk-ghost-rect" x={0} y={0} width={w} height={h} rx={NODE_RADIUS} />
-      <text className="tk-ghost-name" x={12} y={h / 2 - 2}>
-        {pred ? 'ŷ' : (TYPE_LABEL[node.type] ?? node.type)}
-      </text>
+      {named ? (
+        <SvgName name={named} className="tk-ghost-name" x={12} y={h / 2 - 2} width={w - 16} />
+      ) : (
+        <text className="tk-ghost-name" x={12} y={h / 2 - 2}>
+          {pred ? 'ŷ' : (TYPE_LABEL[node.type] ?? node.type)}
+        </text>
+      )}
       <text className="tk-ghost-note" x={12} y={h / 2 + 16}>
         {`on the ${where} tab`}
       </text>
@@ -234,6 +242,7 @@ export function LayerView(p: LayerViewProps) {
   const dropEdge = target?.kind === 'wire' ? target.edge : -1;
   const dropNode = target?.kind === 'node' ? target.id : target?.kind === 'port' ? target.node : '';
   const probBars = useProbBars(analysis);
+  const ariaOf = useNodeAria();
   const lockedList = useStore((s) => s.preset?.locked);
   const locked = new Set(lockedList ?? []);
   const cand = p.candidates;
@@ -383,7 +392,7 @@ export function LayerView(p: LayerViewProps) {
             className={p.fresh?.has(node.id) ? 'tk-node tk-fadein' : 'tk-node'}
             role="button"
             tabIndex={0}
-            aria-label={`${node.type} ${node.id}`}
+            aria-label={ariaOf(node.id, node.type)}
             aria-pressed={selected}
             data-moving={p.moving === node.id}
             data-stub={ghost !== undefined}
@@ -433,9 +442,13 @@ export function LayerView(p: LayerViewProps) {
                 pred={graph.predictions.some((x) => parsePort(x).node === node.id)}
               />
             ) : (
-              <NodeShapeContext.Provider value={shape}>
-                <Layer {...layerProps(node, box, analysis, p.weights, scale, probBars[node.id])} />
-              </NodeShapeContext.Provider>
+              <NodeIdContext.Provider value={node.id}>
+                <NodeShapeContext.Provider value={shape}>
+                  <Layer
+                    {...layerProps(node, box, analysis, p.weights, scale, probBars[node.id])}
+                  />
+                </NodeShapeContext.Provider>
+              </NodeIdContext.Provider>
             )}
             {ghost === undefined && p.analysis.inert.includes(node.id) && (
               <>
