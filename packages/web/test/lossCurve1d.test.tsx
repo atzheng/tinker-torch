@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { loadEngine } from '../src/engine.js';
 import {
   CURVE_MIN_HALF,
+  formatSlope,
   listParams,
   nextAxisRange,
   sweepValues,
@@ -86,6 +87,15 @@ test('explored only sweeps only the visited interval; one visited value sweeps n
   const full = sweepValues([-3, 3], { min: -1, max: 2 }, false);
   expect(full[0]).toBeCloseTo(-3);
   expect(full[full.length - 1]).toBeCloseTo(3);
+});
+
+test('formatSlope keeps three decimals and stays short for large and non-finite slopes', () => {
+  expect(formatSlope(-0.6667)).toBe('-0.667');
+  expect(formatSlope(-999.999)).toBe('-999.999');
+  expect(formatSlope(-5000.25)).toBe('-5000');
+  expect(formatSlope(-2e7)).toBe('-2.00e+7');
+  expect(formatSlope(Number.NaN)).toBe('—');
+  expect(formatSlope(-Infinity)).toBe('—');
 });
 
 test('tangent and y range', () => {

@@ -232,3 +232,10 @@ export function paintPieces(
   });
   return { values: Float32Array.from(values), curve: Float32Array.from(ys), dots };
 }
+
+/** At most as wide as `-999.999`, the width the panel's header reserves (LossCurve1D.module.css). */
+export function formatSlope(s: number): string {
+  if (!Number.isFinite(s)) return '—';
+  if (Math.abs(s) < 1000) return s.toFixed(3);
+  return Math.abs(s) < 1e6 ? s.toFixed(0) : s.toExponential(2);
+}
