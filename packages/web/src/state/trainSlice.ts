@@ -151,6 +151,8 @@ export type TrainSlice = {
    * installed); true otherwise (also when the engine is still loading: the weights are kept).
    */
   loadHost: (host: HostParams) => boolean;
+  /** Reset without drawing a new seed: fresh weights from the run seed and the start values. */
+  freshRun: () => void;
   /** Set the run seed (init of new layers, batch order, dropout) before applying a loaded graph. */
   setRunSeed: (seed: number) => void;
   /**
@@ -800,6 +802,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       });
       return !engine || rt.state !== null;
     },
+    freshRun: () => resync(true),
     setRunSeed: (seed) => {
       rt.seed = seed;
     },

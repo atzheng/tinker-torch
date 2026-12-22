@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
+import lessonImports from './tools/eslint/lesson-imports.js';
 
 export default tseslint.config(
   {
@@ -29,5 +30,12 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
     },
+  },
+  {
+    // Lessons see only react, their own folder and the kit (CONTRACTS.md section 12).
+    files: ['packages/web/src/lessons/*/**/*.{ts,tsx}'],
+    ignores: ['packages/web/src/lessons/kit/**', '**/*.test.{ts,tsx}'],
+    plugins: { tinker: { rules: { 'lesson-imports': lessonImports } } },
+    rules: { 'tinker/lesson-imports': 'error' },
   },
 );

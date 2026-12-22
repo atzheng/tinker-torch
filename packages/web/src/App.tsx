@@ -2,6 +2,7 @@ import { useRef, type CSSProperties } from 'react';
 import styles from './App.module.css';
 import { Canvas } from './canvas/Canvas.js';
 import { CodeView } from './code/CodeView.js';
+import { LessonPage } from './lessons/LessonPage.js';
 import { Palette } from './palette/Palette.js';
 import { PromptLine } from './presets/PromptLine.js';
 import { SuccessTick } from './presets/SuccessTick.js';
@@ -140,6 +141,7 @@ export function App() {
     return px && px > 0 ? clampSize(key, px / extent()) : REGION_LIMITS[key].def;
   };
   if (route.kind === 'lectures') return <Landing />;
+  if (route.kind === 'lesson') return <LessonPage slug={route.slug} notice={NOTICE} />;
   return (
     <>
       <div

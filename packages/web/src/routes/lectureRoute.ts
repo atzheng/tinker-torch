@@ -2,18 +2,24 @@
  * Hash routes (CONTRACTS.md section 12). Pure: parse and format only.
  *   `#/lectures`               the landing page
  *   `#/<lecture>/stage<k>`     one lecture stage, e.g. `#/lecture1/stage2`, `#/bias-variance/stage1`
+ *   `#/lesson/<slug>`          a lesson (an unknown slug is still a lesson route: the page says so)
  * Anything else (empty, `#x=...` share links, unknown lecture or stage) is the free canvas.
  */
 import { LECTURES, stagePresetName, type LectureInfo } from '../presets/lectures.js';
 
 export type Route =
-  { kind: 'free' } | { kind: 'lectures' } | { kind: 'stage'; lecture: string; stage: number };
+  | { kind: 'free' }
+  | { kind: 'lectures' }
+  | { kind: 'stage'; lecture: string; stage: number }
+  | { kind: 'lesson'; slug: string };
 
 export const LANDING_HASH = '#/lectures';
 
 export function parseRoute(hash: string, lectures: LectureInfo[] = LECTURES): Route {
   const h = hash.startsWith('#') ? hash.slice(1) : hash;
   if (h === '/lectures' || h === '/lectures/') return { kind: 'lectures' };
+  const lesson = /^\/lesson(?:\/(.*?))?\/?$/.exec(h);
+  if (lesson) return { kind: 'lesson', slug: lesson[1] ?? '' };
   const m = /^\/([a-z0-9-]+)\/stage(\d+)\/?$/.exec(h);
   if (!m) return { kind: 'free' };
   const lecture = m[1] as string;
@@ -25,6 +31,7 @@ export function parseRoute(hash: string, lectures: LectureInfo[] = LECTURES): Ro
 
 export function formatRoute(route: Route): string {
   if (route.kind === 'lectures') return LANDING_HASH;
+  if (route.kind === 'lesson') return `#/lesson/${route.slug}`;
   if (route.kind === 'stage') return `#/${route.lecture}/stage${route.stage}`;
   return '';
 }

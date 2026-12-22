@@ -13,6 +13,7 @@ import {
   type Preset,
   type SaveFile,
 } from '@tinker/core';
+import { parseRoute } from '../routes/lectureRoute.js';
 import type { ActivePreset } from '../state/presetSlice.js';
 import { useStore } from '../state/store.js';
 import { useUiShown } from '../state/disclosure.js';
@@ -79,7 +80,10 @@ export function loadParsed(file: SaveFile | Preset): { ok: boolean; message: str
     }
     // A bundled dataset: load its rows (from the app's own files), then load the file.
     loadRealSet(set).then(
-      () => loadParsed(file),
+      () => {
+        // A lesson opened meanwhile keeps the store (a stage route reloads when it is back).
+        if (parseRoute(globalThis.location?.hash ?? '').kind !== 'lesson') loadParsed(file);
+      },
       () =>
         useStore.setState({
           error: 'The dataset could not be loaded. Reload the page and try again.',
