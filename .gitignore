@@ -12,3 +12,4 @@ coverage/
 *.tsbuildinfo
 .wrangler/
 .claude/worktrees/
+lesson-shots/
