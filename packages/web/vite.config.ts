@@ -31,5 +31,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
     execArgv: testExecArgv,
+    // Tests that mount the app take up to 1.5 s alone and several times that when other suites run
+    // on the same machine, too close to the 5 s default. Files with heavier tests set more.
+    testTimeout: 30_000,
   },
 });

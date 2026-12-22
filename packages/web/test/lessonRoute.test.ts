@@ -1,5 +1,5 @@
 // The lesson kit read without a browser (the lesson check command does this) and its route.
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import { parseFile } from '@tinker/core';
 import { lessonLoader, lessonSlugs } from '../src/lessons/registry.js';
 import { formatRoute, parseRoute } from '../src/routes/lectureRoute.js';
@@ -23,6 +23,12 @@ test('stage and lesson routes skip ?preset=, share links and the landing page do
   expect(hashSkipsPreset('#/lecture1/stage2')).toBe(true);
   for (const h of ['', '#/', '#x=1.abc', '#/lectures']) expect(hashSkipsPreset(h), h).toBe(false);
 });
+
+// Loading every lesson's modules is nearly all of the next test's time (it imports the whole kit),
+// so it has its own limit.
+beforeAll(async () => {
+  await Promise.all(lessonSlugs().map((slug) => lessonLoader(slug)?.()));
+}, 60_000);
 
 test('slug, model and answer of every lesson can be read in Node', async () => {
   expect(lessonSlugs()).toContain('_test');
