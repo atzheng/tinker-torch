@@ -1,8 +1,8 @@
-/* global window, document, requestAnimationFrame, URL, setTimeout */
+/* global window, document, getComputedStyle, requestAnimationFrame, URL, setTimeout */
 // The browser half of `pnpm lesson check`: open the lesson in Chrome, watch for errors and page
 // scroll, take the screenshots and check the answer. Functions given to `evaluate` run in the page.
 import { join } from 'node:path';
-import { judgeMinimum, neighbourDistance, num, oneLine, searchLoss } from './pure.mjs';
+import { judgeMinimum, num, oneLine, probePoints, searchLoss } from './pure.mjs';
 
 export const VIEWS = [
   { name: 'laptop-light', width: 1280, height: 720, colorScheme: 'light', hasTouch: false },
@@ -12,6 +12,9 @@ export const VIEWS = [
 ];
 
 const READY_MS = 20_000;
+const ACTION_MS = 3000;
+/** Playwright's errors carry a log after the first line. */
+const brief = (e) => oneLine(e.message.split(/\nCall log/)[0], 200);
 /** The message without React's format marks and without the stack. */
 const consoleText = (text) => oneLine(text.replace(/%[osdifcO]/g, '').split(/\n\s+at /)[0], 200);
 
@@ -45,30 +48,124 @@ async function waitReady(page) {
   return message;
 }
 
-const settle = (page) =>
-  page.evaluate(async () => {
+const settle = (page, ms = 500) =>
+  page.evaluate(async (ms) => {
     await document.fonts.ready;
-    await new Promise((done) => setTimeout(done, 500));
+    await new Promise((done) => setTimeout(done, ms));
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  });
+  }, ms);
 
 /**
- * Page scroll in either direction, and content cut off by the lesson page (it hides its overflow,
- * so nothing would scroll). Parts that scroll inside themselves do not count.
+ * What is wrong with the page as it stands: nothing shown, page overflow (the lesson page hides
+ * its own, so nothing would scroll), images that did not load, and text or controls that are
+ * outside the window or cut by a box that hides its overflow. Parts that scroll inside
+ * themselves do not count.
  */
-const overflow = (page) =>
-  page.evaluate(() => {
+const inspect = (page) =>
+  page.evaluate(async () => {
     const out = [];
-    const boxes = [document.documentElement, document.querySelector('[data-testid="lesson"]')];
+    const lesson = document.querySelector('[data-testid="lesson"]');
+    if (!lesson) return ['the lesson shows nothing'];
+    const seen = (el) =>
+      el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      !el.closest('.katex-mathml');
+
+    // Text (per text node) and controls, with their boxes. KaTeX and svg count as one piece each.
+    const WHOLE = '.katex, svg';
+    const CONTROLS =
+      'button, input, select, textarea, a[href], [role="slider"], canvas, img, video, svg, .katex';
+    const items = [];
+    const walker = document.createTreeWalker(lesson, 4 /* text */);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (!n.textContent.trim() || el.closest(WHOLE) || !seen(el)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      items.push({ el, name: `"${n.textContent.trim().slice(0, 40)}"`, box: range });
+    }
+    for (const el of lesson.querySelectorAll(CONTROLS)) {
+      if (el.parentElement.closest(WHOLE) || !seen(el)) continue;
+      const label = el.getAttribute('aria-label') ?? el.textContent.trim();
+      const tag = el.classList.contains('katex') ? 'formula' : el.tagName.toLowerCase();
+      items.push({ el, name: `${tag} "${(label ?? '').slice(0, 40)}"`, box: el });
+    }
+
+    /** Null: visually hidden on purpose. Else whether the box is cut, and by what. */
+    const cut = (el, r) => {
+      let [left, top, right, bottom] = [r.left, r.top, r.right, r.bottom];
+      let skipStatic = false;
+      let fixed = false;
+      for (let a = el; a && a !== document.body; a = a.parentElement) {
+        const css = getComputedStyle(a);
+        const tiny = a.clientWidth <= 1 || a.clientHeight <= 1;
+        if (css.clipPath !== 'none' || css.clip !== 'auto') return null;
+        if (css.position === 'absolute' && css.overflow === 'hidden' && tiny) return null;
+        const positioned = css.position !== 'static' || css.transform !== 'none';
+        if (skipStatic && positioned) skipStatic = false;
+        // A box never clips itself, and not an absolute child of a box it is positioned outside.
+        if (a !== el && !skipStatic && !fixed) {
+          const b = a.getBoundingClientRect();
+          const x0 = b.left + a.clientLeft;
+          const y0 = b.top + a.clientTop;
+          const x1 = x0 + a.clientWidth;
+          const y1 = y0 + a.clientHeight;
+          if (/auto|scroll/.test(css.overflowX)) {
+            // What lies before the scroll origin cannot be scrolled to.
+            if (left - x0 + a.scrollLeft < -3) return 'by the start of a scrolling box';
+            [left, right] = [x0, x1];
+          } else if (css.overflowX !== 'visible' && (left < x0 - 3 || right > x1 + 3)) {
+            return 'by a box with overflow hidden';
+          }
+          if (/auto|scroll/.test(css.overflowY)) {
+            if (top - y0 + a.scrollTop < -3) return 'by the start of a scrolling box';
+            [top, bottom] = [y0, y1];
+          } else if (css.overflowY !== 'visible' && (top < y0 - 3 || bottom > y1 + 3)) {
+            return 'by a box with overflow hidden';
+          }
+        }
+        if (css.position === 'absolute') skipStatic = true;
+        if (css.position === 'fixed') fixed = true;
+      }
+      const { clientWidth: w, clientHeight: h } = document.documentElement;
+      return left < -3 || top < -3 || right > w + 3 || bottom > h + 3 ? 'by the window' : false;
+    };
+
+    let shown = 0;
+    const clipped = [];
+    for (const { el, name, box } of items) {
+      const r = box.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      const by = cut(el, r);
+      if (by === null) continue;
+      shown++;
+      if (by) clipped.push(`${name} is cut off ${by}`);
+    }
+    if (shown === 0) out.push('the lesson shows nothing (no text, control or graphic with a size)');
+    out.push(...clipped.slice(0, 3));
+    if (clipped.length > 3) out.push('more text or controls are cut off');
+
+    for (const img of lesson.querySelectorAll('img')) {
+      if (!img.complete || img.naturalWidth > 0) continue;
+      // An SVG without a size of its own also has none, but it decodes.
+      const ok = await img.decode().then(
+        () => true,
+        () => false,
+      );
+      if (!ok) out.push(`an image did not load: ${img.getAttribute('src') ?? '(no src)'}`);
+    }
+
+    const boxes = [document.documentElement, lesson];
     for (const [axis, size, client] of [
       ['horizontal', 'scrollWidth', 'clientWidth'],
       ['vertical', 'scrollHeight', 'clientHeight'],
     ]) {
-      const worst = Math.max(...boxes.map((b) => (b ? b[size] - b[client] : 0)));
+      const worst = Math.max(...boxes.map((b) => b[size] - b[client]));
       if (worst > 1) out.push(`${axis} page overflow of ${worst}px`);
     }
     return out;
   });
+
+const lessonMessage = (page) => page.locator('[data-testid="lesson-message"] p').allTextContents();
 
 const kitProblems = (page) => page.locator('[data-testid="kit-problem"]').allTextContents();
 
@@ -140,10 +237,22 @@ const lossAt = (page, values) =>
     if (s.liveLoss?.train != null) return s.liveLoss.train;
     // Not finite: an example with probability 0 makes it Infinity.
     const losses = s.exampleLosses('train');
-    return losses ? losses.reduce((a, b) => a + b, 0) / losses.length : NaN;
+    if (!losses) return NaN;
+    // At a probability of exactly 0 or 1 the examples it got right come out as NaN (0 * log 0);
+    // their loss is 0, as the kit shows it.
+    let sum = 0;
+    const cols = s.dataset.info.columns.length;
+    const n = cols === 0 ? 1 : s.dataset.nTrain;
+    const p =
+      s.graph.predictions.length === 1
+        ? s.predictPins(s.dataset.xTrain.slice(0, n * cols), n)?.[0]
+        : undefined;
+    losses.forEach((l, i) => {
+      const q = p?.[p.length === 1 ? 0 : i];
+      sum += Number.isNaN(l) && (q === 0 || q === 1) && s.dataset.yTrain[i] === q ? 0 : l;
+    });
+    return sum / losses.length;
   }, values);
-
-const shownValue = (page, id) => modelParams(page).then((p) => p[id]);
 
 async function checkParamAnswer(page, answer) {
   const { param, value, tol } = answer;
@@ -154,38 +263,38 @@ async function checkParamAnswer(page, answer) {
       reason: `answer.param "${param}" is not a Weight or Bias piece of the model`,
     };
   }
-  let how = 'written into the model (the page has no Dial for it)';
-  const hasDial = (await dialTrack(page, param).count()) > 0;
-  if (hasDial) {
-    const dial = await probeDial(page, param);
-    if (!dial) return { ok: false, reason: `the Dial for ${param} is hidden or disabled` };
-    if (value < dial.min - tol || value > dial.max + tol) {
-      return {
-        ok: false,
-        reason: `the Dial for ${param} goes from ${num(dial.min)} to ${num(dial.max)} and cannot reach ${num(value)}`,
-      };
-    }
-    const reached = await driveDial(dial, value);
-    if (Math.abs(reached - value) > tol + 1e-9) {
-      return {
-        ok: false,
-        reason: `the Dial for ${param} cannot be set within ${num(tol)} of ${num(value)} (nearest ${num(reached)})`,
-      };
-    }
-    const stored = await shownValue(page, param);
-    if (Math.abs(stored - reached) > Math.max(1e-6, dial.step / 2)) {
-      return { ok: false, reason: `the Dial shows ${num(reached)} but ${param} is ${num(stored)}` };
-    }
-    how = `set to ${num(reached)} with the Dial's keyboard`;
+  if ((await dialTrack(page, param).count()) === 0) {
+    return {
+      ok: null,
+      reason: `the page has no Dial for "${param}", so the answer was not set as a student would`,
+    };
   }
-  const d = neighbourDistance(answer);
-  const beside = [
-    await lossAt(page, { [param]: value - d }),
-    await lossAt(page, { [param]: value + d }),
-  ];
-  const at = await lossAt(page, { [param]: value });
-  const judged = judgeMinimum(answer, at, beside);
-  return { ok: judged.ok, reason: judged.ok ? `${param} ${how}; ${judged.reason}` : judged.reason };
+  const dial = await probeDial(page, param);
+  if (!dial) return { ok: false, reason: `the Dial for ${param} is hidden or disabled` };
+  if (value < dial.min - tol || value > dial.max + tol) {
+    return {
+      ok: false,
+      reason: `the Dial for ${param} goes from ${num(dial.min)} to ${num(dial.max)} and cannot reach ${num(value)}`,
+    };
+  }
+  const reached = await driveDial(dial, value);
+  if (Math.abs(reached - value) > tol + 1e-9) {
+    return {
+      ok: false,
+      reason: `the Dial for ${param} cannot be set within ${num(tol)} of ${num(value)} (nearest ${num(reached)})`,
+    };
+  }
+  const stored = (await modelParams(page))[param];
+  if (Math.abs(stored - reached) > Math.max(1e-6, dial.step / 2)) {
+    return { ok: false, reason: `the Dial shows ${num(reached)} but ${param} is ${num(stored)}` };
+  }
+  const points = probePoints(answer, dial);
+  const point = async (x) => ({ x, loss: await lossAt(page, { [param]: x }) });
+  const beside = [];
+  for (const x of points.beside) beside.push(await point(x));
+  const judged = judgeMinimum(answer, await point(points.at), beside);
+  const how = `${param} set to ${num(reached)} with the Dial's keyboard`;
+  return { ok: judged.ok, reason: judged.ok ? `${how}; ${judged.reason}` : judged.reason };
 }
 
 async function checkLossAnswer(page, { loss, tol }) {
@@ -202,96 +311,165 @@ async function checkLossAnswer(page, { loss, tol }) {
     };
   }
   await lossAt(page, Object.fromEntries(dials.map((d) => [d.param, d.start])));
-  const found = await searchLoss((v) => lossAt(page, v), dials, loss, tol);
+  const found = await searchLoss((v) => lossAt(page, v), dials, loss, tol, {
+    onlyParam: Object.keys(params).length === 1,
+  });
   for (const dial of dials) await driveDial(dial, found.values[dial.param]);
   const shown = await lossAt(page, {});
-  const at = dials.map((d) => `${d.param}=${num(found.values[d.param])}`).join(', ');
+  const where = (values) => dials.map((d) => `${d.param}=${num(values[d.param])}`).join(', ');
+  const at = where(found.values);
   if (shown === loss || Math.abs(shown - loss) <= tol) {
+    const { lowest } = found;
+    const smaller =
+      lowest.loss < loss - tol
+        ? `; a smaller loss exists, ${num(lowest.loss)} at ${where(lowest.values)}`
+        : '';
     return {
       ok: true,
-      reason: `loss ${num(shown)} (declared ${num(loss)}) at ${at}, set with the Dials' keyboard`,
+      reason: `loss ${num(shown)} (declared ${num(loss)}) is reachable, at ${at} with the Dials' keyboard (not checked to be the smallest)${smaller}`,
     };
   }
-  return {
-    ok: false,
-    reason: `no Dial setting found with loss within ${num(tol)} of ${num(loss)} (closest ${num(shown)} at ${at})`,
-  };
+  const closest = `closest ${num(shown)} at ${at}`;
+  return found.proven
+    ? {
+        ok: false,
+        reason: `no value of the Dial gives a loss within ${num(tol)} of ${num(loss)} (${closest})`,
+      }
+    : {
+        ok: null,
+        reason: `a loss within ${num(tol)} of ${num(loss)} was not found (${closest}); the search does not try every setting`,
+      };
+}
+
+/** Every Dial on the page to both ends and back, so that what only a move shows is seen. */
+async function moveDials(page) {
+  const ids = await page
+    .locator('[data-testid="dial"]')
+    .evaluateAll((els) => [...new Set(els.map((e) => e.dataset.param))]);
+  for (const id of ids) {
+    const dial = await probeDial(page, id);
+    if (!dial) continue;
+    for (const key of ['End', 'Home']) {
+      // The lesson may have stopped on the way.
+      if ((await lessonMessage(page)).length) return;
+      await dial.track.focus();
+      await dial.track.press(key);
+      await dial.track.blur();
+      await settle(page, 100);
+    }
+    if ((await lessonMessage(page)).length) return;
+    await driveDial(dial, dial.start);
+  }
 }
 
 // --- one view ---
 
-/**
- * Opens the lesson in one viewport and theme. `problem(text)` is called for everything wrong;
- * with `answer`, the answer is checked after the screenshot and its verdict returned.
- */
-async function checkView(browser, view, { url, dir, answer, problem, stage }) {
-  const context = await openContext(browser, view);
-  const result = { shot: null, answer: null, loaded: false };
-  try {
-    await context.route('**/*', (route) => {
-      const target = route.request().url();
-      if (local(target)) return route.continue();
-      problem(`blocked a request to ${oneLine(target, 120)} (only localhost is allowed)`);
-      return route.abort('blockedbyclient');
-    });
-    await context.routeWebSocket(
-      (u) => u.hostname !== '127.0.0.1',
-      (ws) => {
-        problem(`blocked a connection to ${oneLine(ws.url(), 120)} (only localhost is allowed)`);
-        ws.close();
-      },
-    );
-    const page = await context.newPage();
-    page.on('console', (m) => {
-      // Chrome's own line about a failed load repeats what `requestfailed` and `response` say.
-      if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) {
-        problem(`console error: ${consoleText(m.text())}`);
-      }
-    });
-    page.on('pageerror', (e) => problem(`page error: ${oneLine(e.message, 200)}`));
-    page.on('requestfailed', (r) => {
-      const why = r.failure()?.errorText ?? '';
-      if (local(r.url()) && !why.includes('ERR_ABORTED')) {
-        problem(`request failed: ${oneLine(r.url(), 150)} ${why}`);
-      }
-    });
-    page.on('response', (r) => {
-      if (r.status() >= 400) problem(`request failed: HTTP ${r.status()} ${oneLine(r.url(), 150)}`);
-    });
+/** Requests for these must not be answered with a page: Vite does so for a file that is missing. */
+const FILES = ['image', 'font', 'media', 'script', 'stylesheet', 'fetch', 'xhr'];
 
-    stage(`loading ${view.name}`);
-    await page.goto(url);
-    let message;
+/**
+ * Opens the lesson in one viewport and theme. `problem(text)` is called for everything wrong.
+ * With `interact`, the Dials are moved after the screenshot and then the answer is checked. The
+ * context stays open (in `contexts`), so that later errors are still heard.
+ */
+async function checkView(browser, view, { url, dir, answer, interact, problem, stage, contexts }) {
+  const context = await openContext(browser, view);
+  contexts.push(context);
+  const result = { shot: null, answer: null, loaded: false };
+  await context.route('**/*', (route) => {
+    const target = route.request().url();
+    if (local(target)) return route.continue();
+    problem(`blocked a request to ${oneLine(target, 120)} (only localhost is allowed)`);
+    return route.abort('blockedbyclient');
+  });
+  await context.routeWebSocket(
+    (u) => u.hostname !== '127.0.0.1',
+    (ws) => {
+      problem(`blocked a connection to ${oneLine(ws.url(), 120)} (only localhost is allowed)`);
+      ws.close();
+    },
+  );
+  const page = await context.newPage();
+  page.on('console', (m) => {
+    // Chrome's own line about a failed load repeats what `requestfailed` and `response` say.
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) {
+      problem(`console error: ${consoleText(m.text())}`);
+    }
+  });
+  page.on('pageerror', (e) => problem(`page error: ${oneLine(e.message, 200)}`));
+  page.on('requestfailed', (r) => {
+    const why = r.failure()?.errorText ?? '';
+    if (local(r.url()) && !why.includes('ERR_ABORTED')) {
+      problem(`request failed: ${oneLine(r.url(), 150)} ${why}`);
+    }
+  });
+  page.on('response', (r) => {
+    const path = () => oneLine(new URL(r.url()).pathname, 150);
+    if (r.status() >= 400) problem(`request failed: HTTP ${r.status()} ${path()}`);
+    else if (
+      local(r.url()) &&
+      FILES.includes(r.request().resourceType()) &&
+      r.headers()['content-type']?.includes('text/html')
+    ) {
+      problem(`missing file: ${path()} (the server answered with the app's page)`);
+    }
+  });
+
+  // What was already reported for this view is not repeated after the Dials or the answer.
+  const reported = new Set();
+  const look = async (after = '') => {
+    const found = [
+      ...(await lessonMessage(page)).map((t) => `the page shows "${oneLine(t)}"`),
+      ...(await kitProblems(page)).map((t) => `the page shows "${oneLine(t)}"`),
+      ...(await inspect(page)).map((t) => oneLine(t)),
+    ];
+    for (const text of found) {
+      if (!reported.has(text)) problem(`${text}${after}`);
+      reported.add(text);
+    }
+  };
+
+  stage(`loading ${view.name}`);
+  await page.goto(url);
+  let message;
+  try {
+    message = await waitReady(page);
+  } catch (e) {
+    if (e.name !== 'TimeoutError') throw e;
+    message = `not ready after ${READY_MS / 1000} s`;
+  }
+  await settle(page);
+  if (message) {
+    problem(`the page shows "${oneLine(message)}"`);
+    reported.add(`the page shows "${oneLine(message)}"`);
+  } else {
+    result.loaded = true;
+    await look();
+  }
+  result.shot = join(dir, `${view.name}.png`);
+  await page.screenshot({ path: result.shot });
+
+  // A Dial that went away must not hold the run up.
+  page.setDefaultTimeout(ACTION_MS);
+  if (interact && result.loaded) {
+    stage('moving the Dials');
     try {
-      message = await waitReady(page);
+      await moveDials(page);
     } catch (e) {
-      if (e.name !== 'TimeoutError') throw e;
-      message = `not ready after ${READY_MS / 1000} s`;
+      problem(`the Dials could not be moved: ${brief(e)}`);
     }
     await settle(page);
-    if (message) problem(`the page shows "${oneLine(message)}"`);
-    else result.loaded = true;
-    for (const text of await kitProblems(page)) problem(`the page shows "${oneLine(text)}"`);
-    for (const text of await overflow(page)) problem(text);
-    result.shot = join(dir, `${view.name}.png`);
-    await page.screenshot({ path: result.shot });
-
-    if (answer && result.loaded) {
-      stage('checking the answer');
-      try {
-        result.answer = await ('param' in answer ? checkParamAnswer : checkLossAnswer)(
-          page,
-          answer,
-        );
-      } catch (e) {
-        result.answer = { ok: false, reason: `the check stopped: ${oneLine(e.message, 200)}` };
-      }
-      await settle(page);
-      for (const text of await overflow(page)) problem(`${text} after setting the answer`);
-      for (const text of await kitProblems(page)) problem(`the page shows "${oneLine(text)}"`);
+    await look(' after moving the Dials');
+  }
+  if (answer && result.loaded && (await lessonMessage(page)).length === 0) {
+    stage('checking the answer');
+    try {
+      result.answer = await ('param' in answer ? checkParamAnswer : checkLossAnswer)(page, answer);
+    } catch (e) {
+      result.answer = { ok: false, reason: `the check stopped: ${brief(e)}` };
     }
-  } finally {
-    await context.close().catch(() => {});
+    await settle(page);
+    await look(' after setting the answer');
   }
   return result;
 }
@@ -317,12 +495,15 @@ export async function checkInBrowser(browser, { url, dir, answer, stage }) {
   } finally {
     await warm.close().catch(() => {});
   }
+  const contexts = [];
   const results = await Promise.all(
     VIEWS.map((view, i) =>
       checkView(browser, view, {
         url,
         dir,
         answer: i === 0 ? answer : undefined,
+        interact: i === 0,
+        contexts,
         problem: problemIn(view.name),
         stage,
       }).catch((e) => {
@@ -331,6 +512,8 @@ export async function checkInBrowser(browser, { url, dir, answer, stage }) {
       }),
     ),
   );
+  // Every view was listened to until here, the end of the longest one.
+  await Promise.all(contexts.map((c) => c.close().catch(() => {})));
   return {
     shots: results.map((r) => r.shot).filter(Boolean),
     loaded: results.every((r) => r.loaded),

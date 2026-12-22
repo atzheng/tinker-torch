@@ -26,36 +26,55 @@ export const neighbourDistance = ({ value, tol }) =>
   Math.max(2 * tol, 1e-3 * Math.max(1, Math.abs(value)));
 
 /**
- * The claim of a `{ param, value, tol }` answer: the training loss is smallest at `value`. With
- * d = `neighbourDistance`, neither loss(value - d) nor loss(value + d) may be below loss(value).
- * For a loss shaped like a parabola this says its minimum is within d / 2 (= tol) of `value`.
- * A neighbour with no loss (NaN, e.g. a probability below 0) does not count against the answer.
- *
- * `at` and `beside` are losses: `at` at value, `beside` = [at value - d, at value + d].
+ * Where to compare the loss with its value at `value`: d = `neighbourDistance` to either side,
+ * but only inside `range` (the Dial's ends), the values a student can reach. A side that would
+ * leave the range is compared at the end itself if that is further than `tol` from `value`, and
+ * dropped otherwise. `at` is `value` brought into the range.
  */
-export function judgeMinimum({ param, value, tol }, at, beside) {
-  const d = neighbourDistance({ value, tol });
-  const xs = [value - d, value + d];
-  if (Number.isNaN(at)) {
-    return { ok: false, reason: `the loss is not a number at ${param}=${num(value)}` };
+export function probePoints(answer, { min, max }) {
+  const { value, tol } = answer;
+  const d = neighbourDistance(answer);
+  const at = Math.min(max, Math.max(min, value));
+  const beside = [];
+  if (value - d >= min) beside.push(value - d);
+  else if (at - min > tol) beside.push(min);
+  if (value + d <= max) beside.push(value + d);
+  else if (max - at > tol) beside.push(max);
+  return { at, beside };
+}
+
+/**
+ * The claim of a `{ param, value, tol }` answer: the training loss is smallest at `value`. No
+ * compared neighbour (`probePoints`) may have a lower loss, and one must have a higher one. For a
+ * loss shaped like a parabola this says its minimum is within `tol` of `value`. A neighbour with
+ * no loss (NaN) does not count against the answer.
+ *
+ * `at` is `{ x, loss }` at the value, `beside` the one or two neighbours.
+ */
+export function judgeMinimum({ param, value }, at, beside) {
+  if (Number.isNaN(at.loss)) {
+    return { ok: false, reason: `the loss is not a number at ${param}=${num(at.x)}` };
   }
-  const noise = 1e-6 * Math.max(1, Math.abs(at));
-  const lower = beside.findIndex((l) => l < at - noise);
-  if (lower >= 0) {
+  // An infinite loss (an example with probability 0) has no noise: any finite one is lower.
+  const noise = Number.isFinite(at.loss) ? 1e-6 * Math.max(1, Math.abs(at.loss)) : 0;
+  const lower = beside.find((b) => b.loss < at.loss - noise);
+  if (lower) {
     return {
       ok: false,
-      reason: `the loss is lower at ${param}=${num(xs[lower])} (${num(beside[lower])}) than at the declared ${num(value)} (${num(at)})`,
+      reason: `the loss is lower at ${param}=${num(lower.x)} (${num(lower.loss)}) than at the declared ${num(value)} (${num(at.loss)})`,
     };
   }
-  if (!beside.some((l) => l > at + noise)) {
+  if (!beside.some((b) => b.loss > at.loss + noise)) {
     return {
       ok: false,
       reason: `the loss does not change around ${param}=${num(value)}, so the answer cannot be checked`,
     };
   }
+  const others = beside.map((b) => `${num(b.x)} (${num(b.loss)})`).join(' or ');
+  const edge = beside.length === 1 ? '; at the end of the Dial, so only one side was compared' : '';
   return {
     ok: true,
-    reason: `loss ${num(at)} at ${num(value)}, not lower at ${num(xs[0])} (${num(beside[0])}) or ${num(xs[1])} (${num(beside[1])})`,
+    reason: `loss ${num(at.loss)} at ${num(at.x)}, not lower at ${others}${edge}`,
   };
 }
 
@@ -67,25 +86,37 @@ export function dialValue({ min, max, step }, k) {
 
 export const dialCount = ({ min, max, step }) => Math.ceil((max - min) / step - 1e-6);
 
+/** A single Dial with no more values than this is searched one by one. */
+export const FULL_SEARCH_MAX = 5000;
+
 /**
- * Looks for dial values whose loss is within `tol` of `target`, for a `{ loss, tol }` answer: one
- * dial at a time (a coarse scan, then every value around the best), up to six rounds. `lossAt`
- * takes `{ param: value }`. Returns the closest found; a miss is not proof that there is none.
+ * Looks for dial values whose loss is within `tol` of `target`, for a `{ loss, tol }` answer.
+ * `lossAt` takes `{ param: value }`. With `onlyParam` (the model's one parameter has the one
+ * Dial) every value is tried, so a miss proves the loss unreachable (`proven`). Otherwise: one
+ * dial at a time (a coarse scan, then every value around the best), up to six rounds, and a miss
+ * proves nothing. Also returns `lowest`, the smallest loss seen, after a coarse scan of each dial.
  */
-export async function searchLoss(lossAt, dials, target, tol) {
+export async function searchLoss(lossAt, dials, target, tol, { onlyParam = false } = {}) {
+  let lowest = { values: null, loss: Infinity };
+  const probe = async (at) => {
+    const l = await lossAt(at);
+    if (l < lowest.loss) lowest = { values: { ...at }, loss: l };
+    return l;
+  };
   const values = Object.fromEntries(dials.map((d) => [d.param, d.start]));
   const miss = (l) => (l === target ? 0 : Number.isNaN(l) ? Infinity : Math.abs(l - target));
-  let loss = await lossAt(values);
-  for (let round = 0; round < 6 && miss(loss) > tol; round++) {
+  const proven = onlyParam && dials.length === 1 && dialCount(dials[0]) <= FULL_SEARCH_MAX;
+  let loss = await probe(values);
+  for (let round = 0; round < (proven ? 1 : 6) && miss(loss) > tol; round++) {
     const before = miss(loss);
     for (const dial of dials) {
       const n = dialCount(dial);
-      const stride = Math.max(1, Math.floor(n / 100));
+      const stride = proven ? 1 : Math.max(1, Math.floor(n / 100));
       let best = { value: values[dial.param], loss };
       let bestK = 0;
       const tryK = async (k) => {
         const value = dialValue(dial, k);
-        const l = await lossAt({ ...values, [dial.param]: value });
+        const l = await probe({ ...values, [dial.param]: value });
         if (miss(l) < miss(best.loss)) {
           best = { value, loss: l };
           bestK = k;
@@ -103,5 +134,13 @@ export async function searchLoss(lossAt, dials, target, tol) {
     }
     if (!(miss(loss) < before)) break;
   }
-  return { values, loss };
+  // Is there a clearly smaller loss than the declared one?
+  for (const dial of dials) {
+    const n = dialCount(dial);
+    const stride = Math.max(1, Math.floor(n / 100));
+    for (let k = 0; k <= n; k += stride) {
+      await probe({ ...values, [dial.param]: dialValue(dial, k) });
+    }
+  }
+  return { values, loss, proven, lowest };
 }

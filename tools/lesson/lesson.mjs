@@ -125,7 +125,8 @@ async function typecheck(slug) {
 async function lint(folder) {
   const rel = relative(root, folder);
   const [es, pretty] = await Promise.all([
-    run(['node_modules/eslint/bin/eslint.js', '--format', 'json', rel]),
+    // --no-inline-config: an `eslint-disable` comment must not hide a forbidden import.
+    run(['node_modules/eslint/bin/eslint.js', '--no-inline-config', '--format', 'json', rel]),
     run(['node_modules/prettier/bin/prettier.cjs', '--list-different', rel]),
   ]);
   const lines = [];
@@ -316,9 +317,12 @@ async function check(slug) {
         line(
           'ok',
           'page',
-          'no errors, error message or page overflow (laptop 1280x720 and touch tablet 1024x768, light and dark)',
+          'no errors, error message, missing file, page overflow or cut-off text found (laptop 1280x720 and touch tablet 1024x768, light and dark)',
         );
       }
+      say(
+        'note clipping: only text and controls cut off by the window or a hidden overflow are detected; look at the screenshots for other clipping and overlap',
+      );
       if (!lesson.answer) skip('answer', 'the lesson declares no answer');
       else if (!result.answer) skip('answer', 'the page did not become ready');
       else if (result.answer.ok === null) skip('answer', result.answer.reason);
