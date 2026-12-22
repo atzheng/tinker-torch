@@ -4,12 +4,17 @@ import {
   treeLeafCounts,
   type TreeFits,
   batchSchedule,
+  exampleSource,
   exampleStats,
   gatherBatch,
   initParams,
   makeRng,
+  meanLoss,
+  parsePort,
   reconcileParams,
+  resolveEdge,
   withStartParams,
+  zeroWhereRight,
   sample,
   type Analysis,
   type Batch,
@@ -24,7 +29,7 @@ import { listParams } from '../plot/lossCurve1d.js';
 import { initialGraph } from './graphSlice.js';
 import { currentLossMode, type ExampleStatsPair } from './lossMode.js';
 import { plotIndex } from './plotPrediction.js';
-import { probabilitySentence } from './probRange.js';
+import { probabilityOffRange, probabilitySentence } from './probRange.js';
 import type { Store } from './store.js';
 import {
   bumpWeightGeneration,
@@ -108,6 +113,8 @@ export type TrainSlice = {
    * the parameters are the last finite ones and a hand edit back into range clears it.
    */
   probIssue: string | null;
+  /** Set with `probIssue`: the prediction is outside [0, 1], not merely at an end of it. */
+  probOffRange: boolean;
   /** Parameter updates done since the last Reset or structural edit. */
   step: number;
   trainLoss: number | null;
@@ -141,6 +148,12 @@ export type TrainSlice = {
   speed: number;
   /** Immutable snapshot of the current parameters, published at most once per frame. */
   host: HostParams | null;
+  /**
+   * Which run the weights belong to: a new number on Reset, New random start, a load (and undo or
+   * redo across one), a structural or data change and `loadHost`. Hand edits, their undo and redo,
+   * training, Restore best and `graph.train` changes keep it.
+   */
+  runId: number;
   /**
    * Counts `writeParams` calls, in the same store update as their `host`: what tells a hand edit
    * (or its undo) during a run apart from a training frame.
@@ -270,6 +283,7 @@ type Runtime = {
   best: Best | null;
   stepLog: StepLogRow[];
   step: number;
+  runId: number;
   trainLoss: number | null;
   valLoss: number | null;
   valBatch: Batch | null;
@@ -294,6 +308,7 @@ const rt: Runtime = {
   best: null,
   stepLog: [],
   step: 0,
+  runId: 0,
   trainLoss: null,
   valLoss: null,
   valBatch: null,
@@ -345,6 +360,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       best: rt.best,
       stepLog: rt.stepLog,
       host,
+      runId: rt.runId,
       liveLoss: computeLiveLoss(),
       exampleStats: computeExampleStats(),
       ...extra,
@@ -355,16 +371,18 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
    * The sentence for a probability loss whose prediction is outside (0, 1) on the training set, or
    * null. Non-jitted engine call, so it is made only when a loss is non-finite or after an edit.
    */
-  function probSentence(): string | null {
+  function probState(): Pick<TrainSlice, 'probIssue' | 'probOffRange'> {
+    const none = { probIssue: null, probOffRange: false };
     const { engine, model, state, trainBatch } = rt;
-    if (!engine || !model || !state || !trainBatch || trainBatch.n === 0) return null;
+    if (!engine || !model || !state || !trainBatch || trainBatch.n === 0) return none;
     try {
-      return probabilitySentence(
-        get().graph,
-        engine.probabilityRange(model, state.params, trainBatch),
-      );
+      const ranges = engine.probabilityRange(model, state.params, trainBatch);
+      return {
+        probIssue: probabilitySentence(get().graph, ranges),
+        probOffRange: probabilityOffRange(ranges),
+      };
     } catch {
-      return null;
+      return none;
     }
   }
 
@@ -373,10 +391,29 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     const batch = split === 'train' ? rt.trainBatch : rt.valBatch;
     if (!engine || !model || !state || !batch || batch.n === 0) return null;
     try {
-      return engine.exampleLosses(model, state.params, batch);
+      const losses = engine.exampleLosses(model, state.params, batch);
+      return losses && atBoundary(losses, batch);
     } catch {
       return null;
     }
+  }
+
+  /** The engine's NaN for an example a probability of exactly 0 or 1 got right is a loss of 0. */
+  function atBoundary(losses: Float32Array, batch: Batch): Float32Array {
+    const { engine, model, state } = rt;
+    if (!engine || !model || !state || !losses.some(Number.isNaN)) return losses;
+    const { graph, analysis } = get();
+    const src = exampleSource(graph, analysis);
+    if (src?.type !== 'log_loss') return losses;
+    let from: string | undefined;
+    for (const e of graph.edges) {
+      const r = resolveEdge(graph.nodes, e);
+      if (r.ok && r.to.node === src.id && r.to.port === 'pred') from = r.from.node;
+    }
+    const pin = graph.predictions.findIndex((p) => parsePort(p).node === from);
+    if (pin < 0) return losses;
+    const out = engine.predict(model, state.params, batch.x, batch.n)[pin];
+    return out ? zeroWhereRight(losses, batch.y, out) : losses;
   }
 
   /** The stats the readout needs now: only for the likelihood and total modes, else null. */
@@ -391,16 +428,20 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
   function computeLiveLoss(): TrainSlice['liveLoss'] {
     const { engine, model, state, trainBatch, valBatch } = rt;
     if (!engine || !model || !state) return null;
-    const one = (b: Batch | null): number | null => {
+    const one = (b: Batch | null, split: 'train' | 'val'): number | null => {
       if (!b || b.n === 0) return null;
       try {
-        const v = engine.evaluate(model, state.params, b);
-        return Number.isFinite(v) ? v : null;
+        let v = engine.evaluate(model, state.params, b);
+        if (Number.isNaN(v)) {
+          const losses = exampleLossesOf(split);
+          if (losses) v = meanLoss(losses);
+        }
+        return Number.isNaN(v) ? null : v;
       } catch {
         return null;
       }
     };
-    return { train: one(trainBatch), val: one(valBatch) };
+    return { train: one(trainBatch, 'train'), val: one(valBatch, 'val') };
   }
 
   /** The start values of locked pieces only: a random start never changes what a preset locks. */
@@ -443,6 +484,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
   }
 
   function clearRun(): void {
+    rt.runId += 1;
     rt.history = [];
     rt.best = null;
     rt.stepLog = [];
@@ -509,6 +551,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       const { history, best, stepLog, step, trainLoss, valLoss } = restored;
       Object.assign(rt, { host, hostGraph: graph, hostAnalysis, lastFits, seed });
       Object.assign(rt, { best, stepLog, step, trainLoss, valLoss, history: history.slice() });
+      rt.runId += 1; // the other side's run is back
     }
 
     const fits = treeFitsOf(graph, dataset);
@@ -533,6 +576,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
         exampleStats: null,
         host: null, // rt.host belongs to an earlier graph; the canvas must not see it with this one
         step: rt.step,
+        runId: rt.runId,
         trainLoss: rt.trainLoss,
         valLoss: rt.valLoss,
         history: rt.history.slice(),
@@ -609,7 +653,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       canTrain,
       running: false,
       diverged: restored?.diverged ?? false,
-      probIssue: probSentence(),
+      ...probState(),
     });
     // hand edits made before the load fit these weights again
     if (restored) setWeightGeneration(restored.generation);
@@ -672,7 +716,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       // the engine refuses a step whose probability prediction is outside (0, 1) and says so in `ranges`
       const sentence = r.ranges ? probabilitySentence(get().graph, r.ranges) : null;
       if (sentence === null) return 'diverged';
-      set({ probIssue: sentence });
+      set({ probIssue: sentence, probOffRange: probabilityOffRange(r.ranges ?? []) });
       return 'range';
     }
     if (get().probIssue !== null) set({ probIssue: null });
@@ -783,7 +827,9 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     running: false,
     diverged: false,
     probIssue: null,
+    probOffRange: false,
     step: 0,
+    runId: 0,
     trainLoss: null,
     valLoss: null,
     history: [],
@@ -846,7 +892,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
         rt.valLoss = best.val;
         rt.trainLoss = null; // no loss was computed for the restored parameters yet
         rt.stepLog = []; // the rows no longer lead to these weights
-        publish({ running: false, diverged: false, probIssue: probSentence() });
+        publish({ running: false, diverged: false, ...probState() });
       } catch (e) {
         if (params) engine.dispose(params); // not consumed by startTraining
         set({
@@ -885,7 +931,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
         canTrain: rt.state !== null,
         running: false,
         diverged: false,
-        probIssue: probSentence(),
+        ...probState(),
       });
       return !engine || rt.state !== null;
     },
@@ -966,7 +1012,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       }
       rt.stepLog = []; // the rows no longer follow from the weights
       // a hand edit can take a probability out of (0, 1) and back
-      publish({ probIssue: probSentence(), handEdits: get().handEdits + 1 });
+      publish({ ...probState(), handEdits: get().handEdits + 1 });
       return true;
     },
     setSpeed: (n) => set({ speed: Math.max(1, Math.round(n)) }),

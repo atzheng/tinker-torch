@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from 'react';
-import { exampleSource, exampleStats, parsePort, resolveEdge, type LossMode } from '@tinker/core';
+import { exampleStats, type LossMode } from '@tinker/core';
 import { beginWeightEdit } from '../../canvas/weightEdit.js';
 import { useStore } from '../../state/store.js';
 import { endOpenEdit } from './openEdit.js';
-import { cleanFloat, meanLoss, zeroWhereRight } from './values.js';
+import { cleanFloat, meanLoss } from './values.js';
 
 /** What a parameter id names in the lesson's model. */
 export type ParamInfo = {
@@ -56,32 +56,6 @@ export function useParam(id: string): {
   return { value: value === undefined ? undefined : cleanFloat(value), set, problem };
 }
 
-/**
- * Repairs per-example losses at a predicted probability of exactly 0 or 1 (see `zeroWhereRight`).
- * The returned function keeps its identity.
- */
-export function useBoundaryFix(): (losses: Float32Array) => Float32Array {
-  return useCallback((losses: Float32Array) => {
-    if (!losses.some(Number.isNaN)) return losses;
-    const s = useStore.getState();
-    const src = exampleSource(s.graph, s.analysis);
-    if (src?.type !== 'log_loss') return losses;
-    let from: string | undefined;
-    for (const e of s.graph.edges) {
-      const r = resolveEdge(s.graph.nodes, e);
-      if (r.ok && r.to.node === src.id && r.to.port === 'pred') from = r.from.node;
-    }
-    const pin = s.graph.predictions.findIndex((p) => parsePort(p).node === from);
-    const n = s.dataset.info.columns.length === 0 ? 1 : s.dataset.nTrain;
-    const preds =
-      pin < 0
-        ? null
-        : s.predictPins(s.dataset.xTrain.slice(0, n * s.dataset.info.columns.length), n);
-    const out = preds?.[pin];
-    return out ? zeroWhereRight(losses, s.dataset.yTrain, out) : losses;
-  }, []);
-}
-
 /** The training score now: a number (Infinity when some example has probability 0), or why not. */
 export type LossValue = { value: number | null; problem: string | null; diverged: boolean };
 
@@ -95,7 +69,6 @@ export function useLossValue(mode: LossMode): LossValue {
   const probIssue = useStore((s) => s.probIssue);
   const canTrain = useStore((s) => s.canTrain);
   const exampleLosses = useStore((s) => s.exampleLosses);
-  const fix = useBoundaryFix();
   return useMemo(() => {
     const out = (value: number | null, problem: string | null = null) => ({
       value,
@@ -107,14 +80,13 @@ export function useLossValue(mode: LossMode): LossValue {
       return out(mode === 'total' ? live * dataset.nTrain : live);
     }
     // Likelihood, or a loss that is not finite: read the examples.
-    const raw = exampleLosses('train');
-    if (!raw) {
+    const losses = exampleLosses('train');
+    if (!losses) {
       return out(
         null,
         mode === 'likelihood' ? 'This model has no likelihood: use mode "mean".' : probIssue,
       );
     }
-    const losses = fix(raw);
     if (mode === 'likelihood') {
       const lik = exampleStats(losses).likelihood;
       return Number.isNaN(lik) ? out(null, probIssue) : out(lik);

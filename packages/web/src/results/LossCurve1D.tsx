@@ -25,6 +25,12 @@ export function LossCurve1D() {
 
 function Panel({ params, hostKey }: { params: ReturnType<typeof listParams>; hostKey: object }) {
   const graph = useStore((s) => s.graph);
+  const runId = useStore((s) => s.runId);
+  // What the explored values belong to. By content: a hand edit and moving a piece copy the graph.
+  const runKey = useMemo(() => {
+    const { nodes, edges, predictions, loss, data } = graph;
+    return JSON.stringify([runId, nodes, edges, predictions, loss, data]);
+  }, [runId, graph]);
   const showAxis = useUiShown('loss-1d-axis');
   const showExplored = useUiShown('loss-1d-explored');
   const showTangent = useUiShown('loss-1d-tangent');
@@ -83,7 +89,7 @@ function Panel({ params, hostKey }: { params: ReturnType<typeof listParams>; hos
     <LossCurveView
       param={param}
       hostKey={hostKey}
-      runKey={graph}
+      runKey={runKey}
       title={panelTitle}
       lossName={lossName}
       xLabel={param.label}
