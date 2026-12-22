@@ -14,6 +14,8 @@ import {
   type PanelId,
   shownWeights,
   storedWeights,
+  floorShares,
+  DEFAULT_ROW_WEIGHTS,
 } from '../src/results/panelLayout.js';
 
 const THREE: readonly PanelId[] = ['fit', 'loss', 'surface'];
@@ -139,5 +141,32 @@ describe('default shares by panel kind', () => {
     const chart = storedWeights({ ...stored, loss: 2 }, stored, true);
     expect(chart.score).toBe(stored.score);
     expect(chart.loss).toBe(2);
+  });
+});
+
+describe('minimum shares and the portrait row', () => {
+  // a loaded file on the full tab
+  const five: readonly PanelId[] = ['loss', 'loss-1d', 'step-log', 'examples', 'class-bars'];
+
+  test('starting shares respect the minimum, so the first resize does not jump', () => {
+    const w = floorShares(shownWeights(DEFAULT_WEIGHTS, false), five);
+    const { now, min } = pairValues(w, five, 'loss', 'loss-1d');
+    expect(now).toBeGreaterThanOrEqual(min);
+    const step = stepPair(w, five, 'loss', 'loss-1d', 1, false);
+    const total = five.reduce((s, p) => s + w[p], 0);
+    expect(step.loss - w.loss).toBeCloseTo(KEY_STEP_SHARE * total);
+    expect(step['loss-1d']).toBeLessThan(w['loss-1d']);
+  });
+  test('shares already above the minimum are left alone', () => {
+    const four = five.slice(0, 4);
+    const w = shownWeights(DEFAULT_WEIGHTS, false);
+    expect(floorShares(w, four)).toEqual(w);
+  });
+  test('too many panels for the minimum: nothing is raised', () => {
+    const all: readonly PanelId[] = DEFAULT_ORDER;
+    expect(floorShares(DEFAULT_ROW_WEIGHTS, all)).toEqual(DEFAULT_ROW_WEIGHTS);
+  });
+  test('in the portrait row every panel starts equal', () => {
+    expect(new Set(Object.values(DEFAULT_ROW_WEIGHTS))).toEqual(new Set([1]));
   });
 });

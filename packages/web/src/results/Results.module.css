@@ -120,6 +120,7 @@
 
 .readoutModes {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
   font-family: var(--font);
   font-size: var(--fs-xs);
@@ -144,6 +145,7 @@
 
 .readoutGroup {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
@@ -156,7 +158,9 @@
 }
 
 .readoutTrain {
-  font-size: 30px;
+  /* A number is never cut: it shrinks with a narrow panel (9.313e-10 fits 160 px) and, beside its
+     label, moves to its own line. */
+  font-size: min(30px, 14cqw);
   font-weight: 600;
   color: var(--series-train);
   white-space: nowrap;
@@ -205,5 +209,5 @@
 }
 /* The Loss panel without its chart (`panel-score` alone). */
 .scorePanel {
-  overflow: hidden;
+  overflow: auto;
 }

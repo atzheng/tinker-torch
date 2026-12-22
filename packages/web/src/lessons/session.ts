@@ -58,6 +58,7 @@ export const KEPT = [
   'pins',
   'panelOrder',
   'panelWeights',
+  'panelRowWeights',
   'regionSizes',
 ] as const satisfies readonly (keyof Store)[];
 
