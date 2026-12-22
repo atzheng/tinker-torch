@@ -8,5 +8,6 @@ export { Dial, type DialProps } from './Dial.js';
 export { Loss, type LossProps } from './Loss.js';
 export { LossCurve, type LossCurveProps } from './LossCurve.js';
 export { Examples, type ExamplesProps } from './Examples.js';
+export { NumberLine, type NumberLineProps } from './NumberLine.js';
 export { ModelCanvas } from './ModelCanvas.js';
 export { useLoss, useParam } from './hooks.js';

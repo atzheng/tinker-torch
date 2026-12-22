@@ -132,6 +132,7 @@ Import only `react`, files in your own folder, and `../kit/index.js`. Lint enfor
 | `defineLesson` | declares `slug`, `title`, `model`, `view`, `answer` |
 | `Split`, `Stack` | cells side by side, or one above the other; `sizes` are shares or `'auto'` |
 | `Dial` | slider for one Weight or Bias: `param`, `min`, `max`, `step` |
+| `NumberLine` | the target values as dots, and the prediction (one Bias) as a line to drag: `param`, `min`, `max`, `step`, `misses` (`true`, or `'arcs'` for squared error), `title`, `label` (axis, with units) |
 | `Loss` | large training loss; `mode` is `mean`, `total` or `likelihood` |
 | `LossCurve` | loss against one `param`: `range`, `exploredOnly`, `tangent`, `title` |
 | `Examples` | one cell per training example |
@@ -228,7 +229,7 @@ Stop and report it: what the slide needs, and what is missing. File an issue if 
 Reading the check output:
 
 - `ok` passed; `FAIL` gives a reason and where. `SKIP ... not checked` is **not** a pass, even though the run can still exit 0. Exit code 2 means no Chrome.
-- `answer: { param, value, tol }` checks that the loss is smallest at `value` (compared with its neighbours). It needs a `Dial` for `param`.
+- `answer: { param, value, tol }` checks that the loss is smallest at `value` (compared with its neighbours). It needs a `Dial` or `NumberLine` for `param`.
 - `answer: { loss, tol }` only checks that this loss can be reached.
 - Without `answer`, nothing confirms the exercise works. Give one.
 - It does not detect overlap or most clipping. Only the screenshots show that.

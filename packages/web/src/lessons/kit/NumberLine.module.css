@@ -1,0 +1,149 @@
+.line {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 150px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: var(--sp-3);
+}
+
+.title {
+  font-weight: 600;
+}
+
+.readout {
+  font-size: 20px;
+}
+
+.value {
+  display: inline-block;
+  min-width: 4ch;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.plot {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  cursor: ew-resize;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Out of the flow: the drawing's own size never holds the box open. */
+.plot svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.plot:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.plot[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.axis {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.tick {
+  fill: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+}
+
+.dot {
+  fill: var(--series-train);
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+
+.num {
+  fill: var(--text);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  dominant-baseline: central;
+}
+
+.left {
+  text-anchor: end;
+}
+
+.miss,
+.missFaint {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.missFaint {
+  stroke-width: 1;
+  stroke-opacity: 0.3;
+}
+
+.arc,
+.arcFaint {
+  fill: var(--accent);
+  fill-opacity: 0.08;
+  stroke: var(--accent);
+  stroke-opacity: 0.6;
+  stroke-width: 1;
+}
+
+.arcFaint {
+  fill-opacity: 0.02;
+  stroke-opacity: 0.2;
+}
+
+.pred {
+  stroke: var(--text);
+  stroke-width: 3;
+}
+
+.handle {
+  fill: var(--accent);
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+/* The prediction is beyond an end of the axis. */
+.outside {
+  stroke-dasharray: 4 3;
+  opacity: 0.5;
+}
+
+.label {
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
