@@ -11,8 +11,9 @@ import { useStore } from '../../state/store.js';
 import { TexText } from '../../tex/Tex.js';
 import { useLessonStore } from '../session.js';
 import { useParamInfo } from './hooks.js';
+import { claimOpenEdit, endOpenEdit } from './openEdit.js';
 import { Problem } from './Problem.js';
-import { defaultStep, showValue, snapToStep } from './values.js';
+import { defaultStep, showValue, snapToStep, stepValue } from './values.js';
 import styles from './kit.module.css';
 
 /** How long after the last arrow key is released the keyboard's changes become one undo step. */
@@ -52,6 +53,8 @@ const isTextField = (t: EventTarget | null): boolean =>
  *
  * Undo: one drag is one undo step. Arrow keys pressed or held within 600 ms of each other are one
  * step, which is closed earlier by leaving the dial or by Ctrl/Cmd+Z (that then undoes it). A
+ * Only one dial edit is open on the page: starting another (a second dial, or a second finger)
+ * ends the first and keeps it as its own step; the first finger then does nothing. A
  * value set elsewhere (undo, Reset) moves the dial, which shows the true number even outside
  * `min`..`max`. Values are kept within -100 to 100.
  *
@@ -99,12 +102,13 @@ function Slider({
     if (o.timer !== null) clearTimeout(o.timer);
     for (const f of o.cleanup) f();
     if (keep) {
-      if (o.pending !== null) o.edit.set(o.pending);
+      if (o.pending !== null) o.edit.set(o.pending, true);
       o.edit.commit();
     } else o.edit.cancel();
   }).current;
 
   const begin = (source: Open['source']): Open | null => {
+    endOpenEdit(); // another dial's, or this one's keys: its own undo step
     const edit = beginWeightEdit({ kind, node: param });
     if (!edit) return null;
     const o: Open = { edit, source, cleanup: [], pending: null, frame: null, timer: null };
@@ -118,6 +122,7 @@ function Slider({
     window.addEventListener('keydown', onKey, true);
     o.cleanup.push(() => window.removeEventListener('keydown', onKey, true));
     open.current = o;
+    o.cleanup.push(claimOpenEdit(() => finish(true)));
     return o;
   };
 
@@ -141,7 +146,6 @@ function Slider({
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (!ready || open.current?.source === 'drag') return;
-    finish(true);
     const o = begin('drag');
     if (!o) return;
     o.edit.set(at(e.clientX));
@@ -150,7 +154,7 @@ function Slider({
       o.pending = at(x);
       o.frame ??= requestAnimationFrame(() => {
         o.frame = null;
-        if (o.pending !== null) o.edit.set(o.pending);
+        if (o.pending !== null) o.edit.set(o.pending, true);
         o.pending = null;
       });
     };
@@ -196,8 +200,9 @@ function Slider({
     o.timer = null;
     const layer = useStore.getState().host?.[param];
     const now = (kind === 'bias' ? layer?.b : layer?.W)?.[0] ?? min;
-    const next = Number.isFinite(n) ? now + n * step : n < 0 ? min : max;
-    o.edit.set(snapToStep(next, min, max, step));
+    const next = Number.isFinite(n) ? stepValue(now, n, min, max, step) : n < 0 ? min : max;
+    // An arrow walks to the next value; Home, End and the Page keys jump.
+    o.edit.set(next, Math.abs(n) === 1);
   };
 
   const onKeyUp = () => {
@@ -231,7 +236,9 @@ function Slider({
         aria-label={name?.text ?? (kind === 'bias' ? 'bias' : 'weight')}
         aria-valuemin={min}
         aria-valuemax={max}
-        aria-valuenow={value === undefined ? min : min + frac * (max - min)}
+        aria-valuenow={
+          value === undefined ? min : Number(showValue(Math.min(max, Math.max(min, value)), step))
+        }
         aria-valuetext={shown}
         aria-disabled={!ready}
         data-testid="dial-track"

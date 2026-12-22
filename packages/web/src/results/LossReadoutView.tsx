@@ -10,6 +10,8 @@ export function LossReadoutView(p: {
   /** The score mode buttons. */
   modes?: ReactNode;
   train: string;
+  /** Leave out the word "train" (one split, under a heading). */
+  hideSplit?: boolean;
   /** null: no validation figure. */
   val: string | null;
   diverged: boolean;
@@ -31,7 +33,7 @@ export function LossReadoutView(p: {
       )}
       {p.modes}
       <span className={styles.readoutGroup}>
-        <span className={styles.readoutLabel}>train</span>
+        {!p.hideSplit && <span className={styles.readoutLabel}>train</span>}
         {diverged ? (
           <span className={`${styles.readoutDiverged} tk-issue`} data-testid="loss-readout-train">
             diverged

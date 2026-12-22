@@ -3,6 +3,7 @@ import type { CurveParam } from '../../plot/lossCurve1d.js';
 import { LossCurveView } from '../../results/LossCurveView.js';
 import { useLossName, useNodeName } from '../../state/nodeNames.js';
 import { useStore } from '../../state/store.js';
+import { TexText } from '../../tex/Tex.js';
 import { useParamInfo } from './hooks.js';
 import { Problem } from './Problem.js';
 import styles from './kit.module.css';
@@ -17,20 +18,32 @@ export type LossCurveProps = {
   param: string;
   /** A fixed x axis `[low, high]`. Without it the axis follows the values visited, at least 3 either side. */
   range?: [number, number];
-  /** Draw only between the lowest and highest values the student has been to in this visit. */
+  /**
+   * Draw only what the student has passed through in this visit: what a drag or an arrow step
+   * went over. A tap, Home, End, Page keys, undo or `useParam` jumps, painting a lone point.
+   */
   exploredOnly?: boolean;
   /** Draw the tangent line and its slope. */
   tangent?: boolean;
+  /** Heading, with `$...$` for maths. Default "Loss vs parameter". */
+  title?: string;
 };
 
 /**
- * The training loss against one parameter, with a dot at its value. The y axis fits the whole x
- * range, so it stays still while the dial moves; a loss above it (or infinite) is an open circle at
- * the top. Fills its cell.
+ * The training loss against one parameter, with a dot at its value. The y axis starts at 0 and
+ * ends at a round number above most of the curve: it stays still while the dial moves and does not
+ * show where the minimum is. A loss above it (or infinite) is an open circle at the top. Fills its
+ * cell.
  *
  * @example <LossCurve param="bias" range={[0, 1]} exploredOnly />
  */
-export function LossCurve({ param, range, exploredOnly = false, tangent = false }: LossCurveProps) {
+export function LossCurve({
+  param,
+  range,
+  exploredOnly = false,
+  tangent = false,
+  title = 'Loss vs parameter',
+}: LossCurveProps) {
   const info = useParamInfo(param);
   const host = useStore((s) => s.host);
   const graph = useStore((s) => s.graph);
@@ -56,7 +69,7 @@ export function LossCurve({ param, range, exploredOnly = false, tangent = false 
           param={curve}
           hostKey={host}
           runKey={runKey}
-          title="Loss vs parameter"
+          title={<TexText>{title}</TexText>}
           lossName={lossName}
           xLabel={curve.label}
           explored={exploredOnly}

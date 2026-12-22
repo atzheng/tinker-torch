@@ -1,13 +1,16 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { onStroke } from '../canvas/weightEdit.js';
 import { linearScale, niceTicks, type Scale } from '../plot/axes.js';
 import { usePlotCanvas, type DrawFn } from '../plot/canvas.js';
 import type { PlotColors } from '../plot/color.js';
 import { AxisLabels } from '../plot/AxisLabels.js';
 import { MARGINS, drawAxes, drawLegend } from '../plot/draw.js';
 import {
+  addPiece,
   type CurveParam,
   nextAxisRange,
-  paintedPart,
+  paintPieces,
+  type Pieces,
   stableYRange,
   sweepValues,
   tangent,
@@ -27,6 +30,8 @@ type Track = {
   step: number;
   visited: Visited | null;
   range: [number, number] | null;
+  /** What has been painted (a lesson's explored curve). */
+  pieces: Pieces;
 };
 
 type Data = { now: number; slope: number | null; y: { lo: number; hi: number } };
@@ -139,6 +144,7 @@ export function LossCurveView({
     step: 0,
     visited: null,
     range: null,
+    pieces: [],
   });
   const t = tr.current;
   const [lo, hi] = fixed ?? [undefined, undefined];
@@ -146,15 +152,26 @@ export function LossCurveView({
     if (t.key !== param.key || t.runKey !== runKey || step < t.step) {
       t.visited = null;
       t.range = null;
+      t.pieces = [];
     }
     t.host = hostKey;
     t.key = param.key;
     t.runKey = runKey;
     t.step = step;
     t.visited = visit(t.visited, cur);
+    // A new value by itself is a point; `onStroke` joins the ones passed through.
+    t.pieces = addPiece(t.pieces, cur, cur);
     if (t.visited) t.range = nextAxisRange(t.range, t.visited, cur);
   }
-  const { visited } = t;
+  const { visited, pieces } = t;
+  const node = param.axis.node;
+  useEffect(
+    () =>
+      onStroke((id, from, to) => {
+        if (id === node) tr.current.pieces = addPiece(tr.current.pieces, from, to);
+      }),
+    [node],
+  );
   const range = useMemo<[number, number] | null>(
     () => (lo !== undefined && hi !== undefined ? [lo, hi] : t.range),
     [lo, hi, t.range],
@@ -164,22 +181,26 @@ export function LossCurveView({
   const data = useMemo(() => {
     if (!canTrain || !range || !visited) return null;
     if (stable) {
-      // The whole range and the visited ends, always the same number of values (one trace).
+      // The whole range and the ends of the painted pieces, padded so the size rarely changes
+      // (each new size is another trace).
       const grid = sweepValues(range, visited, false);
-      const from = Math.min(range[1], Math.max(range[0], visited.min));
-      const to = Math.max(range[0], Math.min(range[1], visited.max));
-      const all = new Float32Array(grid.length + 3);
+      const shown = (explored ? pieces : [range]).flatMap(([a, b]): Pieces => {
+        const piece: [number, number] = [Math.max(a, range[0]), Math.min(b, range[1])];
+        return piece[0] <= piece[1] ? [piece] : [];
+      });
+      const slots = 64 * Math.max(1, Math.ceil((2 * shown.length) / 64));
+      const all = new Float32Array(grid.length + slots + 1).fill(range[0]);
       all.set(grid);
-      all.set([from, to, cur], grid.length);
+      all.set(shown.flat(), grid.length);
+      all[grid.length + slots] = cur;
       const out = lossCurve(param.axis, all);
       if (!out) return null;
       const full = out.subarray(0, grid.length);
-      const now = out[grid.length + 2] ?? Number.NaN;
+      const now = out[grid.length + slots] ?? Number.NaN;
       const slope = tan ? lossSlope(param.axis) : null;
-      const painted = explored
-        ? paintedPart(grid, full, [from, to], [out[grid.length], out[grid.length + 1]])
-        : { values: grid, curve: full };
-      return { ...painted, now, slope, y: stableYRange(full) };
+      const ends = out.subarray(grid.length, grid.length + slots);
+      const painted = paintPieces(grid, full, shown, ends);
+      return { ...painted, pieces: shown, now, slope, y: stableYRange(full) };
     }
     const values = sweepValues(range, visited, explored);
     const all = new Float32Array(values.length + 1);
@@ -190,7 +211,7 @@ export function LossCurveView({
     const now = out[values.length] ?? Number.NaN;
     const curve = out.subarray(0, values.length);
     const slope = tan ? lossSlope(param.axis) : null;
-    return { values, curve, now, slope, y: yRange(curve, now) };
+    return { values, curve, now, slope, y: yRange(curve, now), dots: [], pieces: [] };
     // `hostKey` stands for every change of the parameters; range and visited follow it
   }, [
     hostKey,
@@ -232,6 +253,15 @@ export function LossCurveView({
       pen = true;
     });
     ctx.stroke();
+    // A lone point above the axis (or with an infinite loss) is an open ring at the top.
+    ctx.fillStyle = c.train;
+    for (const [v, y] of data.dots) {
+      const onScale = Number.isFinite(y) && y <= data.y.hi;
+      ctx.beginPath();
+      ctx.arc(xs.px(v), onScale ? ys.px(y) : m.t + 4, 2.5, 0, Math.PI * 2);
+      if (onScale) ctx.fill();
+      else ctx.stroke();
+    }
     if (!stable && Number.isFinite(data.now)) {
       drawTangent(ctx, c, xs, ys, range, data, cur);
       drawCircle(ctx, c, xs.px(cur), ys.px(data.now), true);
@@ -269,9 +299,7 @@ export function LossCurveView({
       {...(stable && {
         'data-x': range?.join(' '),
         'data-y': data ? `${data.y.lo} ${data.y.hi}` : undefined,
-        'data-painted': data?.values.length
-          ? `${data.values[0]} ${data.values[data.values.length - 1]}`
-          : '',
+        'data-painted': data?.pieces.map((q) => q.join(' ')).join(',') ?? '',
       })}
     >
       <div className={styles.head} data-panel-head="">

@@ -168,46 +168,67 @@ export function tangent(
 }
 
 /**
- * Vertical range from a curve over the whole axis, whatever the current value: a lesson's plot
- * keeps still while its dial moves. A steep tail is cut at four times the median height above the
- * minimum, so the dip stays visible.
+ * Vertical range of a lesson's curve, from the curve over the whole axis: it keeps still while the
+ * dial moves, and its ends say nothing about where the minimum is. It starts at 0 (below only for a
+ * negative loss) and ends at a round number about 1.6 times the median, which cuts a steep tail.
  */
 export function stableYRange(curve: Float32Array): YRange {
   const v = Array.from(curve)
     .filter((x) => Number.isFinite(x))
     .sort((p, q) => p - q);
   if (v.length === 0) return { lo: 0, hi: 1 };
-  const min = v[0] as number;
-  const max = v[v.length - 1] as number;
-  const mid = v[Math.floor(v.length / 2)] as number;
-  const hi = Math.max(
-    Math.min(max, min + 4 * Math.max(mid - min, 1e-6)),
-    min + 0.05 * Math.max(1, Math.abs(min)),
-  );
-  const pad = 0.05 * (hi - min);
-  return { lo: min - pad, hi: hi + pad };
+  const lo = Math.min(0, v[0] as number);
+  const want = 1.6 * (v[Math.floor(v.length / 2)] as number);
+  if (!(want > 0)) return { lo, hi: lo + 1 };
+  const base = 10 ** Math.floor(Math.log10(want));
+  const hi = base * ([1, 1.5, 2, 3, 5, 7.5].find((m) => m * base >= want) ?? 10);
+  return { lo, hi };
+}
+
+/** Painted stretches of an axis, low to high and apart; a lone visited value has equal ends. */
+export type Pieces = [number, number][];
+
+/** `pieces` with the stretch between `a` and `b` added, joined to what it touches. */
+export function addPiece(pieces: Pieces, a: number, b: number): Pieces {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return pieces;
+  let [lo, hi] = a <= b ? [a, b] : [b, a];
+  const out: Pieces = [];
+  for (const [x, y] of pieces) {
+    if (y < lo - 1e-6 || x > hi + 1e-6) out.push([x, y]);
+    else [lo, hi] = [Math.min(lo, x), Math.max(hi, y)];
+  }
+  out.push([lo, hi]);
+  return out.sort((p, q) => p[0] - q[0]);
 }
 
 /**
- * The visited part of a swept curve: the grid points strictly inside `[from, to]` with the two ends
- * (whose losses are `ends`) added. Empty while a single value has been visited.
+ * The painted part of a curve swept on `grid`: each piece with its two ends (whose losses are
+ * `ends`, two per piece) and the grid between, the pieces separated by a NaN so the pen lifts.
+ * Pieces too narrow to see as a line are also returned as points.
  */
-export function paintedPart(
+export function paintPieces(
   grid: Float32Array,
   curve: Float32Array,
-  [from, to]: [number, number],
-  ends: [number | undefined, number | undefined],
-): { values: Float32Array; curve: Float32Array } {
-  if (!(to > from)) return { values: new Float32Array(0), curve: new Float32Array(0) };
-  const values = [from];
-  const ys = [ends[0] ?? Number.NaN];
-  grid.forEach((x, i) => {
-    if (x > from && x < to) {
-      values.push(x);
-      ys.push(curve[i] ?? Number.NaN);
-    }
+  pieces: Pieces,
+  ends: Float32Array,
+): { values: Float32Array; curve: Float32Array; dots: [number, number][] } {
+  const values: number[] = [];
+  const ys: number[] = [];
+  const dots: [number, number][] = [];
+  const narrow = ((grid[grid.length - 1] ?? 0) - (grid[0] ?? 0)) / 300;
+  pieces.forEach(([from, to], k) => {
+    const first = ends[2 * k] ?? Number.NaN;
+    if (to - from <= narrow) dots.push([from, first]);
+    values.push(from);
+    ys.push(first);
+    grid.forEach((x, i) => {
+      if (x > from && x < to) {
+        values.push(x);
+        ys.push(curve[i] ?? Number.NaN);
+      }
+    });
+    values.push(to, to);
+    ys.push(ends[2 * k + 1] ?? Number.NaN, Number.NaN);
   });
-  values.push(to);
-  ys.push(ends[1] ?? Number.NaN);
-  return { values: Float32Array.from(values), curve: Float32Array.from(ys) };
+  return { values: Float32Array.from(values), curve: Float32Array.from(ys), dots };
 }

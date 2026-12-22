@@ -16,23 +16,43 @@ export function defaultStep(min: number, max: number): number {
   return Number((nice * base).toPrecision(1));
 }
 
-/** `v` kept within [min, max] and on the grid `min + k * step`, without float noise (0.3, not 0.30000000000000004). */
+// A dial's values are `min + k * step` below `max`, and `max` itself: `count` is its index.
+const countOf = (min: number, max: number, step: number) => Math.ceil((max - min) / step - 1e-6);
+
+function gridValue(i: number, min: number, max: number, step: number): number {
+  if (i <= 0) return min;
+  if (i >= countOf(min, max, step)) return max;
+  return Number((min + i * step).toFixed(Math.max(decimalsOf(step), decimalsOf(min))));
+}
+
+/** The dial value nearest `v`, without float noise (0.3, not 0.30000000000000004). */
 export function snapToStep(v: number, min: number, max: number, step: number): number {
   if (!(v > min)) return min;
   if (v >= max) return max;
-  const n = Math.round((v - min) / step);
-  const x = Number((min + n * step).toFixed(Math.max(decimalsOf(step), decimalsOf(min))));
-  return Math.min(max, Math.max(min, x));
+  const x = gridValue(Math.round((v - min) / step), min, max, step);
+  return max - v < Math.abs(v - x) ? max : x;
+}
+
+/** The dial value `n` values above `v` (below for a negative `n`): up and down visit the same ones. */
+export function stepValue(v: number, n: number, min: number, max: number, step: number): number {
+  // 1e-4 of a step: a stored float32 is on the value it was written from.
+  const at = v > max - step * 1e-4 ? countOf(min, max, step) : (v - min) / step;
+  const from = n > 0 ? Math.floor(at + 1e-4) : Math.ceil(at - 1e-4);
+  return gridValue(from + n, min, max, step);
 }
 
 /** A stored float32 as the number a person typed: 0.30000001192 is 0.3. */
 export const cleanFloat = (v: number): number => Number(v.toPrecision(7));
 
-/** A dial's value: the step's decimals when the value is on them, else 4 significant figures. */
+/**
+ * A dial's value: the step's decimals when the value is on them, else (and for a step such as 1/3,
+ * whose decimals do not end) 4 significant figures.
+ */
 export function showValue(v: number, step: number): string {
   if (!Number.isFinite(v)) return String(v);
-  const fixed = v.toFixed(decimalsOf(step));
-  return Math.abs(v - Number(fixed)) <= 1e-6 * Math.max(1, Math.abs(v))
+  const d = decimalsOf(step);
+  const fixed = v.toFixed(Math.min(d, 20));
+  return d <= 6 && Math.abs(v - Number(fixed)) <= 1e-6 * Math.max(1, Math.abs(v))
     ? fixed
     : String(Number(v.toPrecision(4)));
 }

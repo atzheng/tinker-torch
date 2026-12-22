@@ -56,6 +56,10 @@ export function useExampleData(fix?: (losses: Float32Array) => Float32Array) {
   return { data, graph, dataset };
 }
 
+/** One shape per class (class c uses `c mod 6`), so a class is not told by colour alone. */
+const MARKS = ['○', '●', '▲', '■', '◆', '✚'];
+const colorOf = (cls: number): string => (cls >= 0 ? `var(--class-${cls % 6})` : 'var(--accent)');
+
 /** The drawing of the strip from its props: the app's panel and the lesson kit's `Examples`. */
 export function ExampleStripView({
   data,
@@ -63,7 +67,13 @@ export function ExampleStripView({
   dataset,
   title,
   format,
-}: ReturnType<typeof useExampleData> & { title: ReactNode; format: (v: number) => string }) {
+  classNames,
+}: ReturnType<typeof useExampleData> & {
+  title: ReactNode;
+  format: (v: number) => string;
+  /** Given (the kit): a key of the classes, and a mark of its class in each cell. */
+  classNames?: readonly string[] | undefined;
+}) {
   const [active, setActive] = useState<number | null>(null);
   useEffect(() => setActive(null), [graph, dataset]);
 
@@ -71,6 +81,8 @@ export function ExampleStripView({
   const numbers = n <= NUMBERS_MAX;
   const cur = data && active !== null ? data.cells[active] : undefined;
   const size = numbers ? '34px' : '9px';
+  const marked = classNames && data?.cells.some((c) => c.cls >= 0) ? classNames : null;
+  const classOf = (cls: number): string => (marked && cls >= 0 ? (marked[cls] ?? '') : '');
   return (
     <div className={styles.panel} data-testid="example-strip">
       <div className={styles.head} data-panel-head="">
@@ -82,10 +94,21 @@ export function ExampleStripView({
         )}
         {cur && active !== null && (
           <span className={own.read} data-testid="example-read">
-            #{active + 1} {format(cur.value)}
+            #{active + 1} {classOf(cur.cls)} {format(cur.value)}
           </span>
         )}
       </div>
+      {marked && (
+        <div className={own.key} data-testid="example-key">
+          {marked.map((name, c) => (
+            <span key={name}>
+              <span aria-hidden="true">{MARKS[c % 6]}</span>
+              <span className={own.swatch} style={{ background: colorOf(c) }} />
+              {name}
+            </span>
+          ))}
+        </div>
+      )}
       {!data || n === 0 ? (
         <div className={own.note} data-testid="example-none">
           The score is not a plain average over the examples, so there is no value per example.
@@ -95,7 +118,12 @@ export function ExampleStripView({
           <div
             className={own.grid}
             data-testid="example-grid"
-            style={{ '--cell': size, '--cell-h': size } as CSSProperties}
+            style={
+              {
+                '--cell': size,
+                '--cell-h': marked && numbers ? '46px' : size,
+              } as CSSProperties
+            }
             onPointerLeave={(e) => {
               if (e.pointerType === 'mouse') setActive(null); // a tap keeps its value shown
             }}
@@ -107,7 +135,8 @@ export function ExampleStripView({
             }}
           >
             {data.cells.map((c, i) => {
-              const color = c.cls >= 0 ? `var(--class-${c.cls % 6})` : 'var(--accent)';
+              const color = colorOf(c.cls);
+              const of = classOf(c.cls);
               return (
                 <div
                   key={i}
@@ -115,7 +144,7 @@ export function ExampleStripView({
                   data-testid="example-cell"
                   data-i={i}
                   data-value={c.value}
-                  title={format(c.value)}
+                  title={of ? `${of}: ${format(c.value)}` : format(c.value)}
                   onPointerEnter={() => setActive(i)}
                   onPointerDown={(e) => {
                     (e.target as Element).releasePointerCapture?.(e.pointerId); // touch captures
@@ -130,7 +159,21 @@ export function ExampleStripView({
                         : { height: '100%', background: color, opacity: 0.1 + 0.8 * c.frac }
                     }
                   />
-                  {numbers && <span className={own.num}>{format(c.value)}</span>}
+                  {marked && c.cls >= 0 && (
+                    <span
+                      className={numbers ? own.mark : own.markSmall}
+                      data-testid="example-mark"
+                      role="img"
+                      aria-label={of}
+                    >
+                      {MARKS[c.cls % 6]}
+                    </span>
+                  )}
+                  {numbers && (
+                    <span className={marked ? `${own.num} ${own.numLow}` : own.num}>
+                      {format(c.value)}
+                    </span>
+                  )}
                 </div>
               );
             })}

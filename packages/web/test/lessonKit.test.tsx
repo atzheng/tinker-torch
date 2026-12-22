@@ -25,7 +25,7 @@ import {
 import { ENGINE_FAILED, LessonPage } from '../src/lessons/LessonPage.js';
 import testModel from '../src/lessons/_test/model.json';
 import { useLessonStore } from '../src/lessons/session.js';
-import { paintedPart, stableYRange } from '../src/plot/lossCurve1d.js';
+import { addPiece, paintPieces, stableYRange, type Pieces } from '../src/plot/lossCurve1d.js';
 import { useStore } from '../src/state/store.js';
 import { loadParsed } from '../src/topbar/FileMenu.js';
 
@@ -98,10 +98,17 @@ const Parts = () => (
 const q = (id: string) => host.querySelector(`[data-testid="${id}"]`) as HTMLElement;
 const shown = () => q('dial-value').textContent;
 const loss = () => q('loss-readout').textContent ?? '';
-const painted = () => q('loss-curve-1d').getAttribute('data-painted');
+/** The painted pieces of the curve, low to high; a lone visited value has equal ends. */
+const painted = () =>
+  (q('loss-curve-1d').getAttribute('data-painted') ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map((p) => p.split(' ').map((v) => cleanFloat(Number(v))));
 const bias = () => cleanFloat(s().host?.bias?.b?.[0] as number);
 const cells = () =>
-  [...host.querySelectorAll('[data-testid="example-cell"]')].map((c) => c.textContent);
+  [...host.querySelectorAll('[data-testid="example-cell"]')].map((c) =>
+    c.textContent?.replace(/[○●]/g, ''),
+  );
 
 /** jsdom has no PointerEvent and no layout: the rail is 100 px wide, so x is the value in %. */
 function pointer(type: string, x: number, pointerId = 1) {
@@ -142,7 +149,7 @@ test('every part renders outside the app, with no show.ui or with one that hides
     expect(loss()).toContain('0.6931');
     expect(cells()).toHaveLength(10);
     expect(q('loss-curve-1d').getAttribute('data-x')).toBe('0 1');
-    expect(painted()).toBe('');
+    expect(painted()).toEqual([[0.5, 0.5]]);
     unmount();
   }
 });
@@ -163,8 +170,11 @@ test('a drag updates every part and is one undo step', async () => {
   expect(cells().filter((c) => c === '0.30')).toHaveLength(3);
   expect(cells().filter((c) => c === '0.70')).toHaveLength(7);
   expect(s().past).toHaveLength(1);
-  // the visited interval survives the commit, and the y axis has not moved
-  expect(painted()?.split(' ').map(Number).map(cleanFloat)).toEqual([0.2, 0.5]);
+  // what was dragged over survives the commit; the start is its own point; the y axis has not moved
+  expect(painted()).toEqual([
+    [0.2, 0.3],
+    [0.5, 0.5],
+  ]);
   expect(q('loss-curve-1d').getAttribute('data-y')).toBe(y);
   undo();
   expect(shown()).toBe('0.50');
@@ -347,6 +357,148 @@ test('a lesson page says once that the training engine failed', async () => {
   useLessonStore.setState({ current: null });
 });
 
+/** A second dial on the same page; `n` picks it. */
+function pointerOn(n: number, type: string, x: number, pointerId: number) {
+  const track = host.querySelectorAll<HTMLElement>('[data-testid="dial-track"]')[n] as HTMLElement;
+  const rail = track.firstElementChild as HTMLElement;
+  rail.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
+  const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0 });
+  Object.assign(e, { pointerId, pointerType: 'touch' });
+  act(() => void track.dispatchEvent(e));
+}
+const TwoDials = () => (
+  <>
+    <Dial param="bias" min={0} max={1} />
+    <Dial param="bias" min={0} max={1} />
+  </>
+);
+
+test('keys on one dial then a drag on another: both edits land, one step each', async () => {
+  await mount(<TwoDials />);
+  press('ArrowRight');
+  pointerOn(1, 'pointerdown', 20, 2);
+  pointerOn(1, 'pointermove', 30, 2);
+  pointerOn(1, 'pointerup', 30, 2);
+  expect(bias()).toBe(0.3);
+  expect(s().past).toHaveLength(2);
+  undo();
+  expect(bias()).toBe(0.51);
+});
+
+test('a second finger on another dial commits the first drag and takes over', async () => {
+  await mount(<TwoDials />);
+  pointerOn(0, 'pointerdown', 20, 1);
+  pointerOn(1, 'pointerdown', 70, 2);
+  expect(s().past).toHaveLength(1);
+  pointerOn(0, 'pointermove', 10, 1); // the first finger no longer does anything
+  pointerOn(1, 'pointermove', 80, 2);
+  pointerOn(1, 'pointerup', 80, 2);
+  pointerOn(0, 'pointerup', 10, 1);
+  expect(bias()).toBe(0.8);
+  expect(s().past).toHaveLength(2);
+});
+
+test('the examples say which class each one is, without colour', async () => {
+  await mount(<Examples />);
+  expect(q('example-key').textContent).toBe('○on time●late');
+  const marks = [...host.querySelectorAll('[data-testid="example-mark"]')].map(
+    (m) => m.textContent,
+  );
+  const late = s().dataset.yTrain;
+  expect(marks).toEqual(Array.from(late, (y) => (y === 1 ? '●' : '○')));
+  expect(marks.filter((m) => m === '●')).toHaveLength(3);
+});
+
+test('arrow keys visit the same values up and down, also when max is off the grid', async () => {
+  await mount(<Dial param="bias" min={0} max={1} step={0.3} />);
+  press('Home');
+  const up = [shown()];
+  for (let i = 0; i < 4; i++) {
+    press('ArrowRight');
+    up.push(shown());
+  }
+  const down = [shown()];
+  for (let i = 0; i < 4; i++) {
+    press('ArrowLeft');
+    down.push(shown());
+  }
+  expect(up).toEqual(['0.0', '0.3', '0.6', '0.9', '1.0']);
+  expect(down).toEqual([...up].reverse());
+  drag(0, 97);
+  expect(shown()).toBe('1.0');
+});
+
+test('a step with endless decimals shows a short value', async () => {
+  await mount(<Dial param="bias" min={0} max={1} step={1 / 3} />);
+  drag(50, 33);
+  expect(shown()).toBe('0.3333');
+  expect(q('dial-track').getAttribute('aria-valuetext')).toBe('0.3333');
+  expect(q('dial-track').getAttribute('aria-valuenow')).toBe('0.3333');
+});
+
+test('the kit loss has no split label', async () => {
+  await mount(<Loss title="Training loss" />);
+  expect(loss()).toBe('Training loss0.6931');
+});
+
+test('explored only paints what was passed through, not the span between jumps', async () => {
+  await mount(<Parts />);
+  const tap = (x: number) => {
+    pointer('pointerdown', x);
+    pointer('pointerup', x);
+  };
+  tap(0);
+  tap(100);
+  expect(painted()).toEqual([
+    [0, 0],
+    [0.5, 0.5],
+    [1, 1],
+  ]);
+  // a fast drag: one move far away paints all of the way
+  pointer('pointerdown', 10);
+  pointer('pointermove', 40);
+  await wait(30);
+  pointer('pointerup', 40);
+  expect(painted()).toEqual([
+    [0, 0],
+    [0.1, 0.4],
+    [0.5, 0.5],
+    [1, 1],
+  ]);
+  tap(70);
+  press('ArrowRight');
+  press('ArrowRight');
+  press('PageUp');
+  press('End');
+  press('Home');
+  expect(painted()).toEqual([
+    [0, 0],
+    [0.1, 0.4],
+    [0.5, 0.5],
+    [0.7, 0.72],
+    [0.82, 0.82],
+    [1, 1],
+  ]);
+});
+
+test('a jump by undo or useParam starts a new piece; the next step joins only its own', async () => {
+  await mount(<Parts />);
+  drag(30, 20);
+  undo(); // back to 0.5
+  press('ArrowLeft');
+  expect(painted()).toEqual([
+    [0.2, 0.3],
+    [0.49, 0.5],
+  ]);
+});
+
+test('the y axis starts at 0, so its ends say nothing about the minimum', async () => {
+  await mount(<LossCurve param="bias" range={[0, 1]} exploredOnly title="Where is it lowest?" />);
+  const [lo] = (q('loss-curve-1d').getAttribute('data-y') ?? '').split(' ').map(Number);
+  expect(lo).toBe(0);
+  expect(q('loss-curve-1d').textContent).toContain('Where is it lowest?');
+});
+
 test('dial numbers have no float noise', () => {
   expect(snapToStep(0.1 + 0.2, 0, 1, 0.1)).toBe(0.3);
   expect(snapToStep(30 / 100, 0, 1, 0.01)).toBe(0.3);
@@ -363,12 +515,28 @@ test('only an example predicted right with certainty has its NaN replaced', () =
   expect(Array.from(out)).toEqual([0, Infinity, NaN]);
 });
 
-test('the stable y range ignores non-finite ends; the painted part is the visited one', () => {
+test('the stable y range starts at 0 and cuts a steep tail; pieces join what they touch', () => {
   const y = stableYRange(Float32Array.of(NaN, 2, 0.7, 0.6, 0.8, 1, 30, Infinity));
-  expect(y.lo).toBeLessThan(0.6);
-  expect(y.hi).toBeLessThan(4);
+  expect(y).toEqual({ lo: 0, hi: 2 });
+  let pieces: Pieces = addPiece([], 0.3, 0.3);
+  pieces = addPiece(pieces, 0.9, 0.8);
+  pieces = addPiece(pieces, 0.3, 0.4);
+  expect(pieces).toEqual([
+    [0.3, 0.4],
+    [0.8, 0.9],
+  ]);
+  expect(addPiece(pieces, 0.85, 0.35)).toEqual([[0.3, 0.9]]);
   const grid = Float32Array.of(0, 0.25, 0.5, 0.75, 1);
-  const p = paintedPart(grid, grid, [0.3, 0.8], [3, 8]);
-  expect(Array.from(p.values).map(cleanFloat)).toEqual([0.3, 0.5, 0.75, 0.8]);
-  expect(Array.from(p.curve)).toEqual([3, 0.5, 0.75, 8]);
+  const p = paintPieces(
+    grid,
+    grid,
+    [
+      [0.3, 0.8],
+      [0.9, 0.9],
+    ],
+    Float32Array.of(3, 8, 9, 9),
+  );
+  expect(Array.from(p.values).map(cleanFloat)).toEqual([0.3, 0.5, 0.75, 0.8, 0.8, 0.9, 0.9, 0.9]);
+  expect(Array.from(p.curve)).toEqual([3, 0.5, 0.75, 8, NaN, 9, 9, NaN]);
+  expect(p.dots).toEqual([[0.9, 9]]);
 });

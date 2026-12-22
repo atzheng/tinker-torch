@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { exampleSource, exampleStats, parsePort, resolveEdge, type LossMode } from '@tinker/core';
 import { beginWeightEdit } from '../../canvas/weightEdit.js';
 import { useStore } from '../../state/store.js';
+import { endOpenEdit } from './openEdit.js';
 import { cleanFloat, meanLoss, zeroWhereRight } from './values.js';
 
 /** What a parameter id names in the lesson's model. */
@@ -45,6 +46,7 @@ export function useParam(id: string): {
   const set = useCallback(
     (v: number) => {
       if (problem) return;
+      endOpenEdit();
       const edit = beginWeightEdit({ kind, node: id });
       edit?.set(v);
       edit?.commit();

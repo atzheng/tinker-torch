@@ -35,6 +35,7 @@ export function Loss({ mode = 'mean', title }: LossProps) {
       heading={<TexText>{heading}</TexText>}
       train={value === Infinity ? '∞' : formatLoss(value)}
       val={null}
+      hideSplit
       diverged={diverged}
       probIssue={value === null ? problem : null}
     />

@@ -20,6 +20,7 @@ const format = (v: number): string =>
 /**
  * One cell per training example, in order, coloured by what happened. For a log loss a cell shows
  * the probability the model gave to what happened; for other losses, the loss of the example.
+ * For a data set with classes, a key names them and each cell carries its class's mark.
  *
  * @example <Examples title="Deliveries" />
  */
@@ -28,7 +29,12 @@ export function Examples({ title = 'Examples' }: ExamplesProps) {
   const data = useExampleData(fix);
   return (
     <div className={styles.fill}>
-      <ExampleStripView {...data} title={<TexText>{title}</TexText>} format={format} />
+      <ExampleStripView
+        {...data}
+        title={<TexText>{title}</TexText>}
+        format={format}
+        classNames={data.dataset.info.classNames}
+      />
     </div>
   );
 }
