@@ -11,6 +11,8 @@
   flex: 1 1 0;
   min-width: 0;
   min-height: 200px;
+  /* The graph's size is not the part's: in an 'auto' cell of a Split it gets the cell's minimum. */
+  contain: inline-size;
 }
 
 .problem {

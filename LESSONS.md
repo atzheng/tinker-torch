@@ -130,7 +130,7 @@ Import only `react`, files in your own folder, and `../kit/index.js` (lint enfor
 | Name | Use |
 | --- | --- |
 | `defineLesson` | declares `slug`, `title`, `model`, `view`, `answer` |
-| `Split`, `Stack` | cells side by side, or one above the other; `sizes` are shares or `'auto'` |
+| `Split`, `Stack` | cells side by side, or one above the other; `sizes` are shares or `'auto'` (the size of the content). Nesting works, but inside an `'auto'` cell the shares along that direction are ignored, and a part that fills its cell (`NumberLine`, `LossCurve`, `ModelCanvas`, `Examples`) gets only a small minimum size |
 | `Dial` | slider for one Weight or Bias: `param`, `min`, `max` (within -100 to 100), `step` |
 | `NumberLine` | every target value as a dot, and the prediction as a line to drag: `param`, `min`, `max` (within -100 to 100, containing every target), `step`, `misses` (`true`, or `'arcs'`: arcs too, only while the loss is squared error), `title`, `label` (axis, with units). The prediction must be one Bias (no sigmoid), the target a number |
 | `Loss` | large training loss; `mode` is `mean`, `total` or `likelihood` |
@@ -144,9 +144,9 @@ Import only `react`, files in your own folder, and `../kit/index.js` (lint enfor
 
 On a `ModelCanvas` a student can:
 
-- move pieces, and tap one to see it, change its settings or value, or mark it as the prediction;
+- move pieces, and tap one to see it, change its settings or value, or mark it as the prediction or the loss;
 - drag from an output dot to an input to wire or rewire;
-- delete, but only the prediction, the pieces that feed it, and wires among them. On the loss side (targets, errors, the mean) Delete does nothing.
+- delete any piece or wire no lock protects. Lock every piece from the target to the loss unless changing it is the exercise.
 
 They cannot add pieces, so put every piece they may need in `model.json`. A piece that feeds nothing is allowed: it is drawn dashed, reads "not connected" and does not affect the loss.
 

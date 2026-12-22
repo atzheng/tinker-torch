@@ -64,6 +64,12 @@ export type ViewSlice = {
    * the graph, so the selection stays (tinker-img.2).
    */
   setViewTab: (tab: ViewTab) => void;
+  /**
+   * How many bare canvases (a lesson's `ModelCanvas`) are on screen. Read through `canvasDraws`.
+   */
+  bareCanvases: number;
+  /** A bare canvas mounted; call what is returned when it goes. */
+  mountBareCanvas: () => () => void;
   /** Switch grain. A selected edge or unit exists only in neuron view, so it is cleared. */
   setGrain: (grain: Grain) => void;
   /**
@@ -106,6 +112,11 @@ export const createViewSlice: StateCreator<ViewSlice, [], [], ViewSlice> = (set,
   selectNode: (id) => set({ selection: { kind: 'node', id } }),
   grain: 'layer',
   viewTab: 'model',
+  bareCanvases: 0,
+  mountBareCanvas: () => {
+    set((s) => ({ bareCanvases: s.bareCanvases + 1 }));
+    return () => set((s) => ({ bareCanvases: s.bareCanvases - 1 }));
+  },
   setViewTab: (viewTab) =>
     set((s) => {
       if (s.viewTab === viewTab) return s;
