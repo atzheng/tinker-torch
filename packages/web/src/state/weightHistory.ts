@@ -35,6 +35,11 @@ export function weightGeneration(): number {
   return generation;
 }
 
+/** Only for weights that are put back exactly as they were (`TrainSlice.restoreRun`). */
+export function setWeightGeneration(g: number): void {
+  generation = g;
+}
+
 let applying = false;
 /** Run the `apply` of a new hand edit: the subscriber must not treat it as a redo. */
 export function whileApplyingEdit(fn: () => void): void {

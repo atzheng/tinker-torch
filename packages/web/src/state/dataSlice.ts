@@ -15,6 +15,7 @@ import {
   type Dataset,
   type Graph,
 } from '@tinker/core';
+import { parseRoute } from '../routes/lectureRoute.js';
 import { initialGraph } from './graphSlice.js';
 import type { Store } from './store.js';
 
@@ -52,6 +53,8 @@ export type DataSlice = {
   setInputColumns: (id: string, columns: string[]) => void;
 };
 
+const inLesson = (): boolean => parseRoute(globalThis.location?.hash ?? '').kind === 'lesson';
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 export function sanitizeData(d: DataConfig): DataConfig {
@@ -81,11 +84,14 @@ export const createDataSlice: StateCreator<Store, [], [], DataSlice> = (set, get
           set({ error: 'The dataset could not be loaded. Reload the page and try again.' });
           return;
         }
+        // A lesson opened while the rows loaded: the choice was the app's, not the lesson's.
+        if (inLesson()) return;
       }
       // A real dataset has raw columns on very different scales: start with Standardise on.
       get().setData({ set: name, ...(isRealSet(name) ? { standardize: true } : {}) });
     },
     openCsv: (build, name) => {
+      if (inLesson()) return; // a CSV still being fetched when the lesson opened
       const { graph } = get();
       registerCsv(build);
       set({ csvName: name });

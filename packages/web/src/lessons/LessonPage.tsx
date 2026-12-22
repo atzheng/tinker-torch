@@ -28,6 +28,16 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
+/**
+ * Undo and redo, as on the canvas. Mounted beside a lesson's view, so the keys are dead on every
+ * other lesson page (loading, unknown, invalid, failed, crashed), where the store holds work
+ * nobody can see.
+ */
+function Shortcuts(): null {
+  useEditShortcuts();
+  return null;
+}
+
 /** The app's theme toggle is not on the page: still follow the system theme while open. */
 function useSystemTheme(): void {
   useEffect(() => {
@@ -45,7 +55,6 @@ function useSystemTheme(): void {
 export function LessonPage({ slug, notice }: { slug: string; notice: string }) {
   const mode = useLayoutMode();
   const current = useLessonStore((s) => s.current);
-  useEditShortcuts(); // undo and redo, as on the canvas
   useSystemTheme();
   const lesson = current?.slug === slug ? current : null;
   let body: ReactNode;
@@ -53,6 +62,7 @@ export function LessonPage({ slug, notice }: { slug: string; notice: string }) {
     const View = lesson.lesson.view;
     body = (
       <Boundary key={lesson.key}>
+        <Shortcuts />
         <View />
       </Boundary>
     );

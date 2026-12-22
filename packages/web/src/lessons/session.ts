@@ -9,10 +9,11 @@ import {
   isRealSet,
   loadRealSet,
   parseFile,
-  type HostParams,
+  saveCsvRegistry,
 } from '@tinker/core';
 import { create } from 'zustand';
 import { useStore, type Store } from '../state/store.js';
+import type { SavedRun } from '../state/trainSlice.js';
 import { loadParsed } from '../topbar/FileMenu.js';
 import type { LessonDefinition } from './kit/index.js';
 import { lessonLoader } from './registry.js';
@@ -28,8 +29,8 @@ export const LOAD_FAILED = 'This lesson could not be loaded. Reload the page and
 export const unknownLesson = (slug: string): string => `There is no lesson called "${slug}".`;
 export const INVALID_MODEL = "This lesson's model is not valid: ";
 
-/** What the app had before a lesson took the store. */
-const KEPT = [
+/** The app's own data, set aside while a lesson has the store and put back afterwards. */
+export const KEPT = [
   'graph',
   'past',
   'future',
@@ -41,19 +42,63 @@ const KEPT = [
   'futureStarts',
   'canUndo',
   'canRedo',
+  'loadEpoch',
   'preset',
   'show',
   'startParams',
   'promptDismissed',
+  'optionEdits',
   'csvName',
-  'pins',
-  'plotPrediction',
   'lossMode',
+  'speed',
   'viewTab',
   'grain',
+  'weightsOf',
+  'plotPrediction',
+  'pins',
+  'panelOrder',
+  'panelWeights',
+  'regionSizes',
 ] as const satisfies readonly (keyof Store)[];
 
-let held: { state: Pick<Store, (typeof KEPT)[number]>; host: HostParams | null } | null = null;
+type DataKey = {
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- every action
+  [K in keyof Store]: Store[K] extends Function ? never : K;
+}[keyof Store];
+
+/**
+ * The rest of the store's data, and why it is not set aside. A new field must be added here or to
+ * `KEPT` (the type and `test/lessons.test.tsx` both say so).
+ */
+export const NOT_KEPT: Record<Exclude<DataKey, (typeof KEPT)[number]>, string> = {
+  dataset: 'sampled again from graph.data',
+  dataInfo: 'sampled again from graph.data',
+  analysis: 'computed again from the graph',
+  trainIssue: 'computed again from the graph',
+  canTrain: 'computed again from the graph',
+  probIssue: 'computed again from the graph and weights',
+  liveLoss: 'computed again from the graph and weights',
+  exampleStats: 'computed again from the graph and weights',
+  host: 'published from the weights of the run, which saveRun keeps',
+  diverged: 'kept by saveRun',
+  engineStatus: 'belongs to the one engine, not to a graph',
+  running: 'the loop is stopped on entering and leaving',
+  step: 'the loss history of the run is not kept',
+  trainLoss: 'the loss history of the run is not kept',
+  valLoss: 'the loss history of the run is not kept',
+  history: 'the loss history of the run is not kept',
+  best: 'the loss history of the run is not kept',
+  stepLog: 'the loss history of the run is not kept',
+  error: 'a passing notice',
+  selection: 'cleared on entering and leaving',
+  fresh: 'a 300 ms fade-in',
+};
+
+let held: {
+  state: Pick<Store, (typeof KEPT)[number]>;
+  run: SavedRun;
+  restoreCsv: () => void;
+} | null = null;
 let generation = 0;
 
 function setAside(): void {
@@ -62,25 +107,26 @@ function setAside(): void {
     Store,
     (typeof KEPT)[number]
   >;
-  held = { state, host: s.host };
+  held = { state, run: s.saveRun(), restoreCsv: saveCsvRegistry() };
 }
 
 function putBack(): void {
   if (!held) return;
-  const { state, host } = held;
+  const { state, run, restoreCsv } = held;
   held = null;
-  const s = useStore.getState();
-  s.pause();
-  s.setRunSeed(state.graph.train.seed);
-  useStore.setState({ ...state, loadEpoch: s.loadEpoch + 1, selection: null, error: null });
-  // The weights go back as they were; the loss history of the run does not.
-  if (!host || !useStore.getState().loadHost(host)) useStore.getState().freshRun();
+  useStore.getState().pause();
+  restoreCsv(); // before the graph, whose data may be sampled from it
+  useStore.setState({ ...state, selection: null, error: null });
+  useStore.getState().restoreRun(run);
 }
 
 /** Loads the model into the store as a new page: empty history, the file's seed and start values. */
 function loadModel(file: Parameters<typeof loadParsed>[0]): string | null {
   useStore.getState().pause();
-  if (!held) setAside();
+  if (held)
+    held.restoreCsv(); // from one lesson to another: not the first one's table
+  else setAside();
+  useStore.setState({ lossMode: 'mean' }); // a preset's `loss-mode` option overrides it
   const r = loadParsed(file);
   if (!r.ok) return r.message ?? 'The file could not be opened.';
   const s = useStore.getState();
@@ -100,6 +146,8 @@ function loadModel(file: Parameters<typeof loadParsed>[0]): string | null {
     canUndo: false,
     canRedo: false,
     pins: [],
+    optionEdits: null,
+    weightsOf: null,
     selection: null,
     plotPrediction: null,
     grain: 'layer',

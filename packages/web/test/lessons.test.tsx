@@ -2,10 +2,24 @@
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { setSetting } from '@tinker/core';
+import {
+  deleteEdge,
+  buildCsv,
+  embedCsv,
+  hasTable,
+  parseCsv,
+  setSetting,
+  type CsvBuild,
+} from '@tinker/core';
 import { CRASHED, LessonPage } from '../src/lessons/LessonPage.js';
 import { defineLesson, type LessonDefinition } from '../src/lessons/kit/index.js';
-import { LOAD_FAILED, unknownLesson, useLessonStore } from '../src/lessons/session.js';
+import {
+  KEPT,
+  LOAD_FAILED,
+  NOT_KEPT,
+  unknownLesson,
+  useLessonStore,
+} from '../src/lessons/session.js';
 import testModel from '../src/lessons/_test/model.json';
 import { presetTitle } from '../src/presets/index.js';
 import { parseRoute } from '../src/routes/lectureRoute.js';
@@ -193,4 +207,123 @@ test('a lesson that arrives after the student has left changes nothing', async (
   expect(s().graph).toBe(stage);
   expect(s().past.at(-1)).toBe(graph);
   expect(useLessonStore.getState().current).toBeNull();
+});
+
+test('the lesson pages with no lesson on them leave the app alone under undo and Delete', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  add(lesson('bad', { model: { kind: 'other' } }));
+  add(lesson('crash', { view: Throws }));
+  extra.set('offline', () => Promise.reject(new Error('chunk')));
+  extra.set('slow', () => new Promise(() => {}));
+  for (const slug of ['nope', 'bad', 'offline', 'crash', 'slow']) {
+    await go('');
+    s().loadGraph(mlpGraph());
+    s().apply({ ok: true, graph: { ...s().graph, train: { ...s().graph.train, lr: 0.5 } } });
+    s().selectNode(s().graph.nodes[1]?.id ?? '');
+    if (slug === 'slow') {
+      await act(async () => {
+        window.history.pushState(null, '', '#/lesson/slow');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+    } else await go(`#/lesson/${slug}`);
+    const { graph, past } = s();
+    await press('z', { ctrlKey: true });
+    await press('Delete');
+    expect(s().graph, slug).toBe(graph);
+    expect(s().past, slug).toBe(past);
+  }
+  vi.restoreAllMocks();
+});
+
+test('weights kept for an invalid graph come back with it', async () => {
+  loadBundled('linear');
+  const node = Object.keys(s().host ?? {})[0] ?? '';
+  const W = new Float32Array(s().host?.[node]?.W?.length ?? 0).fill(7);
+  expect(s().loadHost({ [node]: { ...s().host?.[node], W } })).toBe(true);
+  const broken = deleteEdge(s().graph, 0);
+  s().apply(broken);
+  expect(s().host).toBeNull();
+  await go('#/lesson/_test');
+  await go('');
+  await act(async () => s().undo());
+  expect(s().host?.[node]?.W).toEqual(W);
+});
+
+test('panel toggles survive a lesson', async () => {
+  loadBundled('linear');
+  const epoch = s().loadEpoch;
+  s().setOptionEdit('truth-toggle', true, epoch);
+  const edits = s().optionEdits;
+  await go('#/lesson/_test');
+  s().setOptionEdit('truth-toggle', false, s().loadEpoch);
+  await go('');
+  expect(s().loadEpoch).toBe(epoch);
+  expect(s().optionEdits).toBe(edits);
+});
+
+test('a dataset still loading when a lesson opens does not land in the lesson', async () => {
+  expect(hasTable('wine')).toBe(false);
+  const loading = s().chooseSet('wine');
+  await go('#/lesson/_test');
+  await act(() => loading);
+  expect(s().graph.data.set).toBe('delivery_late');
+  expect(s().past).toHaveLength(0);
+});
+
+const csv = (name: string, rows: string): CsvBuild => {
+  const r = parseCsv(`${name},y\n${rows}`);
+  if (!r.ok) throw new Error(r.error);
+  const b = buildCsv(r.csv, { target: 1, inputs: [0], kind: 'regression' });
+  if (!b.ok) throw new Error(b.error);
+  return b;
+};
+
+test("a lesson's embedded CSV does not replace the session's", async () => {
+  const q = Array.from({ length: 10 }, (_, i) => i);
+  const theirs = {
+    kind: 'binary',
+    features: ['q'],
+    target: 'y',
+    classes: ['a', 'b'],
+    x: q.map((i) => [i]),
+    y: q.map((i) => i % 2),
+  };
+  const graph = { ...testModel.graph, data: { ...testModel.graph.data, set: 'csv' } };
+  add(lesson('table', { model: { ...testModel, graph, csv: theirs } }));
+  // None open before: none open after.
+  expect(hasTable('csv')).toBe(false);
+  await go('#/lesson/table');
+  expect(text()).toBe('table');
+  expect(hasTable('csv')).toBe(true);
+  await go('');
+  expect(hasTable('csv')).toBe(false);
+  expect(s().csvName).toBeNull();
+  // One open, the app on another set.
+  s().openCsv(csv('mine', q.map((i) => `${i},${i + 1}`).join('\n')), 'mine.csv');
+  s().setData({ set: 'line' });
+  const mine = embedCsv(s().csvName);
+  await go('#/lesson/table');
+  await go('');
+  expect(s().csvName).toBe('mine.csv');
+  expect(embedCsv(s().csvName)).toEqual(mine);
+});
+
+test('the next Reset after a lesson draws new weights', async () => {
+  s().reset();
+  const before = s().host;
+  await go('#/lesson/_test');
+  await go('');
+  expect(s().host).toEqual(before);
+  s().reset();
+  expect(s().host).not.toEqual(before);
+});
+
+test('every piece of store data is set aside or deliberately not kept', () => {
+  const data = Object.entries(s())
+    .filter(([, v]) => typeof v !== 'function')
+    .map(([k]) => k);
+  const listed = [...KEPT, ...Object.keys(NOT_KEPT)];
+  expect(data.filter((k) => !listed.includes(k))).toEqual([]);
+  expect(listed.filter((k) => !data.includes(k))).toEqual([]);
+  expect(new Set(listed).size).toBe(listed.length);
 });
