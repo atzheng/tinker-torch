@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { deleteEdge, deleteNode, parsePort, removePrediction } from '@tinker/core';
-import { pinRolesNow, uiShown } from '../state/disclosure.js';
+import { canvasDraws, pinRolesNow, uiShown } from '../state/disclosure.js';
 import { lockedIds } from '../state/locks.js';
 import { selectionDrawnOn } from '../state/selectionTab.js';
 import { useStore } from '../state/store.js';
@@ -9,10 +9,12 @@ import { edgeIndexOf } from './pure.js';
 
 /** Delete the selected piece or wire through the undo history; a refused edit shows its toast. */
 export function deleteSelection(): void {
-  const { graph, selection, apply, select, dataset, viewTab, show } = useStore.getState();
+  const state = useStore.getState();
+  const { graph, selection, apply, select, dataset } = state;
   if (!selection) return;
-  // Only what the tab on screen draws can be deleted (the Code tab draws none).
-  if (!selectionDrawnOn(selection, graph, analyseWithTrees(graph, dataset), viewTab, show?.ui)) {
+  // Only what the canvas on screen draws can be deleted (the Code tab draws none).
+  const { tab, ui } = canvasDraws(state);
+  if (!selectionDrawnOn(selection, graph, analyseWithTrees(graph, dataset), tab, ui)) {
     return;
   }
   if (selection.kind === 'node') {
@@ -43,10 +45,15 @@ function isEditable(t: EventTarget | null): boolean {
   return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
+/** A slider or radio button: a key pressed there is meant for it, not for the selected piece. */
+function isControl(t: EventTarget | null): boolean {
+  return t instanceof Element && t.matches('[role="slider"], input[type="radio"]');
+}
+
 let users = 0;
 
 /**
- * Delete or Backspace delete the selection; Ctrl/Cmd+Z undoes, with Shift (or Ctrl+Y) redoes.
+ * Delete or Backspace delete the selection (not from a slider or radio button); Ctrl/Cmd+Z undoes, with Shift (or Ctrl+Y) redoes.
  * One listener however many callers (a lesson page and a canvas inside it).
  */
 export function useEditShortcuts(): void {
@@ -74,7 +81,7 @@ const onKey = (e: KeyboardEvent): void => {
     e.preventDefault();
     if (uiShown('btn-redo')) s.redo();
   } else if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) {
-    if (!s.selection) return;
+    if (!s.selection || isControl(e.target)) return;
     e.preventDefault();
     deleteSelection();
   }

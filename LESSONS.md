@@ -144,9 +144,9 @@ Import only `react`, files in your own folder, and `../kit/index.js` (lint enfor
 
 On a `ModelCanvas` a student can:
 
-- move pieces, and tap one to see it, change its settings or value, or mark it as the prediction;
+- move pieces, and tap one to see it, change its settings or value, or mark it as the prediction or the loss;
 - drag from an output dot to an input to wire or rewire;
-- delete, but only the prediction, the pieces that feed it, and wires among them. On the loss side (targets, errors, the mean) Delete does nothing.
+- delete any piece or wire no lock protects. Lock every piece from the target to the loss unless changing it is the exercise.
 
 They cannot add pieces, so put every piece they may need in `model.json`. A piece that feeds nothing is allowed: it is drawn dashed, reads "not connected" and does not affect the loss.
 

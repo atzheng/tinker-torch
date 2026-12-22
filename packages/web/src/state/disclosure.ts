@@ -2,7 +2,7 @@ import { presetKey } from './presetSlice.js';
 import { predictionChain } from '../plot/histogramPure.js';
 import { plotIndex } from './plotPrediction.js';
 import { shownSurfaceParams } from '../plot/lossSurface.js';
-import { useStore } from './store.js';
+import { useStore, type Store } from './store.js';
 import { PANEL_IDS, panelListed, panelOnTab } from '../results/panelLayout.js';
 import {
   effectiveTab,
@@ -36,11 +36,23 @@ export function useWholeTab(): boolean {
   return useStore((s) => tabIsWhole(effectiveTab(s.viewTab, s.show?.ui), s.show?.ui));
 }
 
-/** The pin roles the tab being drawn may set, move or remove (`pinRolesOf`), as a string key for stable selection. */
+/**
+ * What the canvas on screen draws, as the tab and the `show.ui` to judge it by. A lesson's bare
+ * canvas draws the whole graph, whatever the store's tab says. Delete and the role pins ask here.
+ */
+export function canvasDraws(s: Store): { tab: ViewTab; ui: readonly string[] | undefined } {
+  if (s.bareCanvases > 0) return { tab: 'full', ui: undefined };
+  return { tab: effectiveTab(s.viewTab, s.show?.ui), ui: s.show?.ui };
+}
+
+function pinRolesIn(s: Store): ('pred' | 'loss')[] {
+  const { tab, ui } = canvasDraws(s);
+  return pinRolesOf(tab, tabIsWhole(tab, ui));
+}
+
+/** The pin roles the canvas on screen may set, move or remove (`pinRolesOf`). */
 export function pinRolesNow(): ('pred' | 'loss')[] {
-  const s = useStore.getState();
-  const tab = effectiveTab(s.viewTab, s.show?.ui);
-  return pinRolesOf(tab, tabIsWhole(tab, s.show?.ui));
+  return pinRolesIn(useStore.getState());
 }
 
 const PIN_ROLES_BY_KEY: Record<string, ('pred' | 'loss')[]> = {
@@ -51,10 +63,7 @@ const PIN_ROLES_BY_KEY: Record<string, ('pred' | 'loss')[]> = {
 
 /** Hook form of `pinRolesNow`: the same shared array for the same roles, so effects keyed on it do not re-run each render. Do not mutate. */
 export function usePinRoles(): ('pred' | 'loss')[] {
-  const key = useStore((s) => {
-    const tab = effectiveTab(s.viewTab, s.show?.ui);
-    return pinRolesOf(tab, tabIsWhole(tab, s.show?.ui)).join(',');
-  });
+  const key = useStore((s) => pinRolesIn(s).join(','));
   return PIN_ROLES_BY_KEY[key] ?? (key.split(',') as ('pred' | 'loss')[]);
 }
 

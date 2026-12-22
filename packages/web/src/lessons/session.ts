@@ -97,6 +97,7 @@ export const NOT_KEPT: Record<Exclude<DataKey, (typeof KEPT)[number]>, string> =
   stepLog: 'the loss history of the run is not kept',
   error: 'a passing notice',
   selection: 'cleared on entering and leaving',
+  bareCanvases: 'counts the canvases on screen',
   fresh: 'a 300 ms fade-in',
   handEdits: 'a counter of hand edits; only its changes are read',
 };

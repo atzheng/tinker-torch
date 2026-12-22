@@ -52,7 +52,13 @@ export function LossCurve({
   const lossName = useLossName() ?? 'loss';
   // Moving a parameter by hand copies the graph: only a change of the model starts over.
   const runKey = useMemo(
-    () => JSON.stringify([graph.nodes, canonicalEdges(graph), graph.data]),
+    () =>
+      JSON.stringify([
+        graph.nodes,
+        canonicalEdges(graph),
+        graph.data,
+        graph.loss?.replace(/\.out$/, ''),
+      ]),
     [graph],
   );
   if (info.problem) return <Problem text={info.problem} />;
