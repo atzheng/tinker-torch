@@ -154,8 +154,6 @@ function loadModel(file: Parameters<typeof loadParsed>[0]): string | null {
     grain: 'layer',
     viewTab: effectiveTab(s.show?.tab ?? 'model', s.show?.ui),
   });
-  // Weights left over under the same node ids must not show through.
-  useStore.getState().freshRun();
   return r.message;
 }
 

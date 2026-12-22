@@ -17,6 +17,7 @@ import { parseRoute } from '../routes/lectureRoute.js';
 import type { ActivePreset } from '../state/presetSlice.js';
 import { useStore } from '../state/store.js';
 import { useUiShown } from '../state/disclosure.js';
+import { recordLoad } from '../state/weightHistory.js';
 import { encodeShare, SHARE_TOO_LARGE } from '../share/shareLink.js';
 import { Popover } from './Popover.js';
 import styles from './FileMenu.module.css';
@@ -105,9 +106,11 @@ export function loadParsed(file: SaveFile | Preset): { ok: boolean; message: str
     if (file.options !== undefined) active.options = file.options;
     if (file.checks !== undefined) active.checks = file.checks;
   }
-  // The file's seed drives init of unsaved layers, batch order and dropout; one undo step.
-  s.setRunSeed(file.graph.train.seed);
-  s.apply({ ok: true, graph: file.graph }, active, 'show' in file ? (file.show ?? null) : null);
+  // A load is a new run from the file's seed, one undo step. The graph is a new object each time,
+  // so loading the same file object again is a new run too.
+  const graph = { ...file.graph };
+  recordLoad(s.graph, graph);
+  s.apply({ ok: true, graph }, active, 'show' in file ? (file.show ?? null) : null);
   if (prevCsv && useStore.getState().graph === prevGraph) {
     // The graph was not applied: keep the CSV the session had.
     registerEmbeddedCsv(prevCsv);

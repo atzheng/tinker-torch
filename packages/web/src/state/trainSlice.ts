@@ -28,9 +28,11 @@ import { probabilitySentence } from './probRange.js';
 import type { Store } from './store.js';
 import {
   bumpWeightGeneration,
+  loadCrossingFor,
   scalarHostFor,
   setWeightGeneration,
   weightGeneration,
+  type LoadCrossing,
   type ScalarCarry,
 } from './weightHistory.js';
 
@@ -44,6 +46,8 @@ import {
  * Policy on edits (see `resync`):
  * - a structural change (nodes, edges, data) keeps the weights of unchanged layers
  *   (`reconcileParams`), clears the loss history, the best snapshot and the step counter, and pauses;
+ * - a loaded file or preset (`recordLoad`) is a new run: fresh weights from the file's seed, then
+ *   its params (`loadHost`); undo and redo give each side of the load its own run back;
  * - a change to `graph.train` only (learning rate, optimizer, batch) recompiles and keeps the
  *   weights, the history and the best; a running loop keeps running; a diverged run may continue
  *   (the engine leaves the parameters unchanged on a diverged step); after a divergence any edit
@@ -169,10 +173,6 @@ export type TrainSlice = {
   saveRun: () => SavedRun;
   /** Call with the saved run's graph already current. The loop stays stopped, the run is new. */
   restoreRun: (run: SavedRun) => void;
-  /** Reset without drawing a new seed: fresh weights from the run seed and the start values. */
-  freshRun: () => void;
-  /** Set the run seed (init of new layers, batch order, dropout) before applying a loaded graph. */
-  setRunSeed: (seed: number) => void;
   /**
    * Predictions of the current parameters (dropout off, after the link) for the rows of `x`
    * (row-major [n, dataColumns], already standardised if on); [n, width], or null when there is
@@ -244,6 +244,10 @@ export type SavedRun = {
   diverged: boolean;
   generation: number;
 };
+
+/** A whole run, loss history included: what each side of a load keeps. */
+export type RunSnapshot = SavedRun &
+  Pick<Runtime, 'history' | 'best' | 'stepLog' | 'step' | 'trainLoss' | 'valLoss'>;
 
 type Runtime = {
   engine: Engine | null;
@@ -405,6 +409,26 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     return out;
   }
 
+  function saveRun(): SavedRun {
+    const { engine, state } = rt;
+    const live = engine && state ? engine.toHost(state.params) : null;
+    return {
+      host: rt.host && Object.assign(Object.create(null) as HostParams, rt.host, live),
+      hostGraph: rt.hostGraph,
+      hostAnalysis: rt.hostAnalysis,
+      lastFits: rt.lastFits,
+      seed: rt.seed,
+      diverged: get().diverged,
+      generation: weightGeneration(),
+    };
+  }
+
+  function snapshotRun(): RunSnapshot {
+    const { best, step, trainLoss, valLoss } = rt;
+    const history = rt.history.slice(); // pushed into in place
+    return { ...saveRun(), history, best, stepLog: rt.stepLog, step, trainLoss, valLoss };
+  }
+
   function clearRun(): void {
     rt.history = [];
     rt.best = null;
@@ -429,11 +453,19 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
    * Brings model, TrainState and params in line with the current graph and dataset. `fresh`
    * discards the parameters (Reset).
    */
-  function resync(freshArg = false, carried: ScalarCarry | null = null, randomStart = false): void {
+  function resync(
+    freshArg = false,
+    carried: ScalarCarry | null = null,
+    randomStart = false,
+    load: LoadCrossing | null = null,
+  ): void {
     const { graph, dataset, dataInfo } = get();
+    load?.leave(snapshotRun()); // before anything of the run is touched
+    const restored = load?.arrive ?? null;
     // A diverged run leaves huge (finite) weights behind, so no lr, optimizer, batch or data
     // change could recover from them: the edit that follows a divergence starts from fresh weights.
-    const fresh = freshArg || get().diverged;
+    const fresh = load ? !restored : freshArg || get().diverged;
+    if (load && !restored) rt.seed = graph.train.seed; // the loaded file's
     if (fresh) bumpWeightGeneration(); // hand-edit undo records no longer fit these weights
     const engine = rt.engine;
     // Group / expand (and their undo and redo): the same function under new nodes. The weights
@@ -441,7 +473,9 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     // own state (momentum, Adam moments) restarts, as it does for any recompile.
     const carry = fresh ? null : carried;
     const structural =
-      !carry && (fresh || !rt.lastGraph || structuralKey(graph) !== structuralKey(rt.lastGraph));
+      !carry &&
+      !restored &&
+      (fresh || !rt.lastGraph || structuralKey(graph) !== structuralKey(rt.lastGraph));
     const wasRunning = get().running;
     rt.lastGraph = graph;
     rt.lastDataset = dataset;
@@ -456,6 +490,13 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     if (rt.model && engine) engine.disposeModel(rt.model); // frees its jitted functions
     rt.model = null;
     stopLoop();
+
+    if (restored) {
+      const { host, hostGraph, hostAnalysis, lastFits, seed } = restored;
+      const { history, best, stepLog, step, trainLoss, valLoss } = restored;
+      Object.assign(rt, { host, hostGraph, hostAnalysis, lastFits, seed });
+      Object.assign(rt, { best, stepLog, step, trainLoss, valLoss, history: history.slice() });
+    }
 
     const fits = treeFitsOf(graph, dataset);
     // a refit (data or tree setting changed) makes the leaf weights meaningless: start them again
@@ -483,7 +524,9 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
         valLoss: rt.valLoss,
         history: rt.history.slice(),
         best: rt.best,
+        stepLog: rt.stepLog,
       });
+      if (restored) setWeightGeneration(restored.generation);
       return;
     }
 
@@ -545,16 +588,18 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       }
     }
     const canTrain = rt.state !== null;
-    const keepRunning = !structural && wasRunning && canTrain; // a group / expand keeps running
+    const keepRunning = !structural && !load && wasRunning && canTrain; // a group / expand keeps running
     // One store update, so a reader never sees the new analysis with the old host.
     publish({
       analysis,
       trainIssue: issue,
       canTrain,
       running: false,
-      diverged: false,
+      diverged: restored?.diverged ?? false,
       probIssue: probSentence(),
     });
+    // hand edits made before the load fit these weights again
+    if (restored) setWeightGeneration(restored.generation);
     if (keepRunning) startLoop();
   }
 
@@ -705,7 +750,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     const stats = computeExampleStats();
     if (stats !== get().exampleStats) set({ exampleStats: stats });
   };
-  resyncRef = (carried) => resync(false, carried ?? null);
+  resyncRef = (carried, load) => resync(false, carried ?? null, false, load ?? null);
 
   // Engine loading: compile as soon as it is ready.
   onEngineReady((e) => {
@@ -831,20 +876,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       });
       return !engine || rt.state !== null;
     },
-    freshRun: () => resync(true),
-    saveRun: () => {
-      const { engine, state } = rt;
-      const live = engine && state ? engine.toHost(state.params) : null;
-      return {
-        host: rt.host && Object.assign(Object.create(null) as HostParams, rt.host, live),
-        hostGraph: rt.hostGraph,
-        hostAnalysis: rt.hostAnalysis,
-        lastFits: rt.lastFits,
-        seed: rt.seed,
-        diverged: get().diverged,
-        generation: weightGeneration(),
-      };
-    },
+    saveRun,
     restoreRun: (run) => {
       stopLoop();
       disposeState(); // or resync would merge the current weights over the saved ones
@@ -858,9 +890,6 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       resync();
       set({ diverged: run.diverged });
       setWeightGeneration(run.generation); // earlier hand edits can be undone again
-    },
-    setRunSeed: (seed) => {
-      rt.seed = seed;
     },
     predictGrid: (x, n) => {
       const { engine, model, state } = rt;
@@ -960,6 +989,9 @@ export function attachTrainLoop(store: StoreApi<Store>): void {
   store.subscribe(() => {
     const s = store.getState(); // the listener argument can be stale inside nested set() calls
     if (s.graph !== rt.lastGraph || s.dataset !== rt.lastDataset) {
+      const load =
+        rt.lastGraph && s.graph !== rt.lastGraph ? loadCrossingFor(rt.lastGraph, s.graph) : null;
+      if (load) return void resyncRef?.(null, load);
       // Moving a piece changes only `positions`: nothing to recompile, the run goes on.
       if (rt.lastGraph && s.dataset === rt.lastDataset && onlyMoved(rt.lastGraph, s.graph)) {
         rt.lastGraph = s.graph;
@@ -972,4 +1004,4 @@ export function attachTrainLoop(store: StoreApi<Store>): void {
 }
 
 let refreshExampleStatsRef: (() => void) | null = null;
-let resyncRef: ((carried?: ScalarCarry | null) => void) | null = null;
+let resyncRef: ((carried?: ScalarCarry | null, load?: LoadCrossing | null) => void) | null = null;

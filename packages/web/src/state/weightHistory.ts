@@ -1,6 +1,7 @@
 import type { Graph, HostParams, NodeId } from '@tinker/core';
 import type { StoreApi } from 'zustand';
 import type { Store } from './store.js';
+import type { RunSnapshot } from './trainSlice.js';
 
 /**
  * Undo for hand-set weights (tinker-ran.2). The graph history holds graphs only, so a committed
@@ -28,8 +29,9 @@ const records = new WeakMap<Graph, Record_>();
  * that no longer exist, so undo and redo skip its write-back (the graph still moves).
  */
 let generation = 0;
+let newest = 0; // never reused, also after `setWeightGeneration` went back
 export function bumpWeightGeneration(): void {
-  generation += 1;
+  generation = ++newest;
 }
 export function weightGeneration(): number {
   return generation;
@@ -122,6 +124,39 @@ export function scalarHostFor(from: Graph, to: Graph): ScalarCarry | null {
   const redone = scalarRecords.get(to);
   if (redone && redone.prev === from && redone.generation === generation) {
     return { host: redone.after, step: redone.step };
+  }
+  return null;
+}
+
+/**
+ * A loaded file or preset is a new run (tinker-97z), and undo must give the run before it back.
+ * The record is keyed by the loaded graph object (the loader makes a fresh one). Each side keeps
+ * its own run: leaving a side (load, undo, redo) saves it, arriving restores it. Unlike hand
+ * edits the record has no generation: nothing done on one side changes the other's weights.
+ */
+type LoadRecord = { prev: Graph; before?: RunSnapshot; after?: RunSnapshot };
+const loadRecords = new WeakMap<Graph, LoadRecord>();
+
+export function recordLoad(prev: Graph, next: Graph): void {
+  loadRecords.set(next, { prev });
+}
+
+export type LoadCrossing = {
+  /** Save the run of the side being left. */
+  leave: (run: RunSnapshot) => void;
+  /** The run of the side arrived at; null the first time the loaded graph is applied. */
+  arrive: RunSnapshot | null;
+};
+
+/** Set when a move of the graph from `from` to `to` crosses a load. */
+export function loadCrossingFor(from: Graph, to: Graph): LoadCrossing | null {
+  const undone = loadRecords.get(from);
+  if (undone && undone.prev === to) {
+    return { leave: (run) => (undone.after = run), arrive: undone.before ?? null };
+  }
+  const redone = loadRecords.get(to);
+  if (redone && redone.prev === from) {
+    return { leave: (run) => (redone.before = run), arrive: redone.after ?? null };
   }
   return null;
 }
