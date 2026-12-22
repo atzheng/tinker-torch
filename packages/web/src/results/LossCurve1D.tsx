@@ -15,6 +15,7 @@ import {
 } from '../plot/lossCurve1d.js';
 import { useUiLabel, useUiOption, useUiShown } from '../state/disclosure.js';
 import { useStore } from '../state/store.js';
+import { plainMixed, useLossName } from '../state/nodeNames.js';
 import styles from './Results.module.css';
 import own from './LossCurve1D.module.css';
 
@@ -37,7 +38,8 @@ type Track = {
 export function LossCurve1D() {
   const host = useStore((s) => s.host);
   const order = useStore((s) => s.analysis.order);
-  const params = useMemo(() => (host ? listParams(host, order) : []), [host, order]);
+  const names = useStore((s) => s.preset?.names);
+  const params = useMemo(() => (host ? listParams(host, order, names) : []), [host, order, names]);
   if (!host || params.length === 0) return null;
   return <Panel params={params} hostKey={host} />;
 }
@@ -56,6 +58,8 @@ function Panel({ params, hostKey }: { params: ReturnType<typeof listParams>; hos
   const panelTitle = useUiLabel('panel-loss-1d', 'Loss vs parameter');
 
   const [pick, setPick] = useState('');
+  const macros = useStore((s) => s.preset?.macros);
+  const lossName = useLossName() ?? 'loss';
   const [explored, setExplored] = useUiOption('loss-1d-explored');
   const [tan, setTan] = useUiOption('loss-1d-tangent');
   const param = (params.find((p) => p.key === pick) ?? params[0]) as CurveParam; // params is not empty
@@ -160,13 +164,13 @@ function Panel({ params, hostKey }: { params: ReturnType<typeof listParams>; hos
       niceTicks(data.y.lo, data.y.hi, 4),
     );
     drawLegend(ctx, c, m, [
-      { label: 'loss', color: c.train, kind: 'line' },
+      { label: plainMixed(lossName, macros), color: c.train, kind: 'line' },
       { label: 'now', color: c.val, kind: 'dot' },
       ...(data.slope !== null ? [{ label: 'slope', color: c.val, kind: 'line' as const }] : []),
     ]);
   };
 
-  const ref = usePlotCanvas(draw, [data, range, hostKey]);
+  const ref = usePlotCanvas(draw, [data, range, hostKey, lossName, macros]);
   const slopeText =
     data?.slope !== null && data?.slope !== undefined && Number.isFinite(data.slope)
       ? `slope ${data.slope.toFixed(3)}`
@@ -194,7 +198,9 @@ function Panel({ params, hostKey }: { params: ReturnType<typeof listParams>; hos
             >
               {params.map((p) => (
                 <option key={p.key} value={p.key}>
-                  {p.label.replace(/\$/g, '').replace(/[{}]/g, '')}
+                  {p.named
+                    ? plainMixed(p.label, macros)
+                    : p.label.replace(/\$/g, '').replace(/[{}]/g, '')}
                 </option>
               ))}
             </select>
@@ -225,7 +231,7 @@ function Panel({ params, hostKey }: { params: ReturnType<typeof listParams>; hos
       )}
       <div className={styles.plot}>
         <canvas ref={ref} aria-label="Loss against one parameter" />
-        <AxisLabels x={param.label} y="loss" />
+        <AxisLabels x={param.label} y={lossName} />
       </div>
     </div>
   );

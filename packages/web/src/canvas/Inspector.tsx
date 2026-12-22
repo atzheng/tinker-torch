@@ -22,6 +22,7 @@ import { ValueField } from './ValueField.js';
 import { TexText } from '../tex/Tex.js';
 import { hostShape } from '../state/hostShape.js';
 import { useStore } from '../state/store.js';
+import { NodeRef } from './NodeLabel.js';
 import { PieceCard, cardOwner, useCardOpen } from '../palette/PieceCard.js';
 import type { Selection } from '../state/viewSlice.js';
 
@@ -135,7 +136,7 @@ function NodeInspector({ node, analysis }: { node: Node; analysis: Analysis }) {
     <>
       {docs && <NodeDoc node={node} analysis={analysis} />}
       <h2 className="tk-inspector-title" data-docs={docs}>
-        {PIECE_LABEL[node.type]} <code>{node.id}</code>
+        {PIECE_LABEL[node.type]} <NodeRef id={node.id} />
       </h2>
       {node.type === 'linear' && (
         <p data-testid="inspector-params" className="tk-diag">
@@ -212,7 +213,7 @@ function PinInspector({
         <TexText>{role === 'pred' ? '$\\hat{y}$' : '$L$'}</TexText>
       </h2>
       <p className="tk-muted">
-        on <code>{node}</code>
+        on <NodeRef id={node} />
       </p>
       <Issues messages={messages} />
     </>
@@ -238,7 +239,7 @@ function WireInspector({
     <>
       <h2 className="tk-inspector-title">Wire</h2>
       <p className="tk-muted">
-        <code>{from}</code> to <code>{to}</code>
+        <NodeRef id={from} /> to <NodeRef id={to} />
       </p>
       <p data-testid="inspector-width" className="tk-diag">
         {width === null || width === undefined ? 'Width unknown' : `Width ${width}`}
@@ -276,7 +277,7 @@ function EdgeInspector(p: {
     <>
       <h2 className="tk-inspector-title">Weight</h2>
       <p className="tk-muted">
-        <code>{p.node}</code>: input {p.i} to unit {p.j}
+        <NodeRef id={p.node} />: input {p.i} to unit {p.j}
       </p>
       <p data-testid="inspector-weight" className="tk-diag">
         {w === undefined ? 'No value yet' : `Value ${w.toFixed(4)}`}
@@ -308,7 +309,7 @@ function UnitInspector(p: {
   return (
     <>
       <h2 className="tk-inspector-title">
-        Unit {p.index} <code>{n.id}</code>
+        Unit {p.index} <NodeRef id={n.id} />
       </h2>
       <p className="tk-muted">{PIECE_LABEL[n.type]}</p>
       {n.type === 'linear' && inW !== undefined && (

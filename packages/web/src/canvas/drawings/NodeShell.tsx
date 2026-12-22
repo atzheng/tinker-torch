@@ -3,6 +3,7 @@ import { ownsParams, parsePort, type Graph, type Node } from '@tinker/core';
 import { fitName, legibleAt } from '../pure.js';
 import { SvgTex } from '../../tex/Tex.js';
 import { splitTex } from '../../tex/Tex.js';
+import { useNodeName } from '../../state/nodeNames.js';
 
 /**
  * The one node component (CONTRACTS.md section 10, "Visual language"). Every piece in layer view,
@@ -58,6 +59,12 @@ export function shapeOfNode(node: Node, graph: Pick<Graph, 'edges'>): NodeShape 
 /** The shape the enclosing node group has; the shell reads it so no piece passes it down. */
 export const NodeShapeContext = createContext<NodeShape>('op');
 
+/** The id of the enclosing node, so the shell can show the lesson's name for it. */
+export const NodeIdContext = createContext<string | undefined>(undefined);
+
+/** Pieces whose glyph is a data symbol (x, y), which a lesson's symbol replaces. */
+const DATA_PIECES = new Set(['input', 'column', 'target']);
+
 /** The glyph (TeX, no dollars) of a role badge. */
 export const ROLE_GLYPH: Record<Exclude<NodeRole, 'param'>, string> = {
   input: 'x',
@@ -112,14 +119,35 @@ export function NodeShell(p: NodeShellProps) {
   const shape = useContext(NodeShapeContext);
   const lines = p.secondary ?? [];
   const small = legibleAt(p.scale, SECONDARY_PX);
-  const name = fitName(p.scale, p.name, w - PAD - 6, NAME_PX);
+  // A lesson's title or symbol takes the place of the piece name; a symbol also replaces the
+  // default data symbol (in the glyph slot when the title has the name row).
+  const id = useContext(NodeIdContext);
+  const named = useNodeName(id);
+  const symbolName = named?.title === undefined ? named?.symbol : undefined;
+  const name = fitName(p.scale, named?.title ?? p.name, w - PAD - 6, NAME_PX);
+  let { glyph, badge } = p;
+  if (named?.symbol !== undefined) {
+    badge = false;
+    glyph = DATA_PIECES.has(p.piece) && named.title !== undefined ? named.symbol : undefined;
+  } else if (named && (p.piece === 'bias' || p.piece === 'scalew')) glyph = undefined;
   const secondaryY = lines.length > 1 ? [h - 24, h - 10] : [h - 12];
   return (
     <g data-piece={p.piece} data-role={p.role} data-shape={shape}>
       <rect className="tk-body" x={0} y={0} width={w} height={h} rx={bodyRadius(shape, h)} />
-      <text className="tk-name" x={PAD} y={NAME_PX + 4} style={{ fontSize: name.size }}>
-        {name.text}
-      </text>
+      {symbolName === undefined ? (
+        <text className="tk-name" x={PAD} y={NAME_PX + 4} style={{ fontSize: name.size }}>
+          {name.text}
+        </text>
+      ) : (
+        <SvgTex
+          src={symbolName}
+          box={{ x: PAD, y: 2, width: w - PAD - 6, height: 24 }}
+          fontSize={name.size}
+          align="start"
+          className="tk-name-tex"
+          testid={`name-${id}`}
+        />
+      )}
       {p.tag && small && (
         <SvgTex
           src={p.tag}
@@ -156,11 +184,11 @@ export function NodeShell(p: NodeShellProps) {
       )}
       <g className="tk-slot">
         {p.slot ??
-          (p.badge ? (
+          (badge ? (
             <g className="tk-badge" transform={`translate(${w - PAD - 10} ${h / 2 + 4})`}>
               <circle r={10} />
               <SvgTex
-                src={p.glyph ?? ''}
+                src={glyph ?? ''}
                 box={{ x: -10, y: -10, width: 20, height: 20 }}
                 fontSize={13}
                 align="center"
@@ -168,11 +196,11 @@ export function NodeShell(p: NodeShellProps) {
               />
             </g>
           ) : (
-            p.glyph !== undefined && (
+            glyph !== undefined && (
               <SvgTex
-                src={p.glyph}
+                src={glyph}
                 box={slotBox(w, h)}
-                fontSize={Math.min(name.size, p.glyph.length > 4 ? 13 : 15)}
+                fontSize={Math.min(name.size, glyph.length > 4 ? 13 : 15)}
                 align="end"
               />
             )

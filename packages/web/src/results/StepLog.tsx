@@ -1,4 +1,7 @@
 import { useMemo } from 'react';
+import { nameOfNode, parsePort } from '@tinker/core';
+import { useLossName } from '../state/nodeNames.js';
+import { Tex, TexText } from '../tex/Tex.js';
 import { listParams } from '../plot/lossCurve1d.js';
 import { STEP_LOG_MAX_PARAMS } from '../state/trainSlice.js';
 import { useUiLabel } from '../state/disclosure.js';
@@ -20,15 +23,29 @@ export function StepLog() {
   const host = useStore((s) => s.host);
   const order = useStore((s) => s.analysis.order);
   const rows = useStore((s) => s.stepLog);
-  const params = useMemo(() => (host ? listParams(host, order) : []), [host, order]);
+  const lesson = useStore((s) => s.preset?.names);
+  const params = useMemo(
+    () => (host ? listParams(host, order, lesson) : []),
+    [host, order, lesson],
+  );
+  const lossName = useLossName();
+  const predRef = useStore((s) => s.graph.predictions[0]);
   if (!host || params.length === 0) return null;
   const small = params.length <= STEP_LOG_MAX_PARAMS;
-  const full = params.map((p) => p.label.replace(/\$/g, '').replace(/[{}]/g, ''));
+  const full = params.map((p) =>
+    p.named ? p.label : p.label.replace(/\$/g, '').replace(/[{}]/g, ''),
+  );
   const sym = full.map((n) => n.split(' ').slice(-1)[0] ?? n);
   // the bare symbol (b, W1) when it is unique, else the piece name too
   const names = full.map((n, i) =>
-    sym.filter((x) => x === sym[i]).length === 1 ? (sym[i] ?? n) : n,
+    !params[i]?.named && sym.filter((x) => x === sym[i]).length === 1 ? (sym[i] ?? n) : n,
   );
+  // The prediction column takes the pinned value's symbol, unless that is a parameter's own column.
+  const pred = predRef === undefined ? undefined : parsePort(predRef).node;
+  const predSymbol =
+    pred === undefined || params.some((p) => p.axis.node === pred)
+      ? undefined
+      : nameOfNode(lesson, pred)?.symbol;
   const hasSlope = rows.some((r) => r.slopes !== null);
   const panelTitle = useUiLabel('panel-step-log', 'Steps');
   return (
@@ -56,17 +73,17 @@ export function StepLog() {
                 <th scope="col">step</th>
                 {names.map((n) => (
                   <th key={n} scope="col">
-                    {n}
+                    <TexText>{n}</TexText>
                   </th>
                 ))}
-                <th scope="col">ŷ</th>
+                <th scope="col">{predSymbol === undefined ? 'ŷ' : <Tex src={predSymbol} />}</th>
                 {hasSlope &&
                   names.map((n) => (
                     <th key={`s${n}`} scope="col">
-                      slope {n}
+                      slope <TexText>{n}</TexText>
                     </th>
                   ))}
-                <th scope="col">loss</th>
+                <th scope="col">{lossName ? <TexText>{lossName}</TexText> : 'loss'}</th>
               </tr>
             </thead>
             <tbody>

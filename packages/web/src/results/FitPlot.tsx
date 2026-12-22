@@ -21,6 +21,7 @@ import { MARGINS, drawAxes, drawLegend, type LegendItem } from '../plot/draw.js'
 import { classColor } from '../plot/color.js';
 import { treeFitsOf } from '../state/treeFits.js';
 import { useStore } from '../state/store.js';
+import { useTargetSymbol } from '../state/nodeNames.js';
 import { axisLabel, featureName } from '../state/names.js';
 import { FitPlot2D } from './FitPlot2D.js';
 import {
@@ -61,6 +62,7 @@ function FitPlot1D({ col, categorical }: { col: number; categorical: boolean }) 
   const predictGrid = useStore((s) => s.predictGrid);
   const noPrediction = useStore((s) => s.graph.predictions.length === 0);
   const pick = useStore((s) => s.plotPrediction);
+  const targetSymbol = useTargetSymbol();
   const predictions = useStore((s) => s.graph.predictions);
   const [showTruthOpt, setShowTruth] = useUiOption('truth-toggle');
   const showTruth = showTruthOpt && !categorical;
@@ -383,9 +385,11 @@ function FitPlot1D({ col, categorical }: { col: number; categorical: boolean }) 
           y={
             kind !== 'regression'
               ? '$P$'
-              : dataset.info.targetName && dataset.info.targetName !== 'y'
-                ? axisLabel(dataset.info.targetName)
-                : '$y$'
+              : targetSymbol !== undefined
+                ? `$${targetSymbol}$`
+                : dataset.info.targetName && dataset.info.targetName !== 'y'
+                  ? axisLabel(dataset.info.targetName)
+                  : '$y$'
           }
         />
       </div>

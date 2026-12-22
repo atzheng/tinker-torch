@@ -1,5 +1,5 @@
 /** Pure helpers for the 1-D loss curve panel (tinker-6t7.2): the parameter list, range, tangent. No DOM. */
-import type { HostParams, NodeId } from '@tinker/core';
+import { nameOfNode, type HostParams, type Names, type NodeId } from '@tinker/core';
 
 /** Points of the swept curve. */
 export const CURVE_N = 160;
@@ -11,28 +11,57 @@ export const CURVE_MAX_HALF = 100;
 export const MAX_PARAMS = 200;
 
 export type CurveAxis = { node: NodeId; tensor: 'W' | 'b'; index: number };
-export type CurveParam = { axis: CurveAxis; key: string; value: number; label: string };
+export type CurveParam = {
+  axis: CurveAxis;
+  key: string;
+  value: number;
+  label: string;
+  /** Set when a lesson names the node: the label is then drawn as TeX or reduced, never stripped. */
+  named?: boolean;
+  /** One entry of several in its tensor. */
+  multi?: boolean;
+};
 
 export const axisKey = (a: CurveAxis): string => `${a.node}:${a.tensor}:${a.index}`;
 
 /**
  * Every scalar entry of the model, in the order of `order` (weights then biases of each piece).
  * The label is the piece's name and the parameter's symbol, as `$...$` text: `bias $b$`,
- * `lin1 $W_{2}$` (subscript only when the tensor has several entries).
+ * `lin1 $W_{2}$` (subscript only when the tensor has several entries). A lesson's title replaces
+ * the piece name; its symbol replaces the whole label of a node's `W` (or of a Bias's `b`).
  */
-export function listParams(host: HostParams, order: readonly NodeId[]): CurveParam[] {
+export function listParams(
+  host: HostParams,
+  order: readonly NodeId[],
+  names?: Names,
+): CurveParam[] {
   const out: CurveParam[] = [];
   for (const node of order) {
     const p = Object.hasOwn(host, node) ? host[node] : undefined;
     if (!p) continue;
-    const name = node.replace(/\$/g, '');
+    const lesson = nameOfNode(names, node);
+    const name = lesson?.title ?? node.replace(/\$/g, '');
     for (const tensor of ['W', 'b'] as const) {
       const arr = tensor === 'W' ? p.W : p.b;
       if (!arr) continue;
       for (let index = 0; index < arr.length; index++) {
         const sym = arr.length > 1 ? `${tensor}_{${index + 1}}` : tensor;
         const axis: CurveAxis = { node, tensor, index };
-        out.push({ axis, key: axisKey(axis), value: arr[index] ?? 0, label: `${name} $${sym}$` });
+        // A Linear's symbol names W; its bias keeps `b`.
+        const own = tensor === 'W' || !p.W ? lesson?.symbol : undefined;
+        const symbolled =
+          own === undefined
+            ? undefined
+            : arr.length > 1
+              ? `\${{${own}}}_{${index + 1}}$`
+              : `$${own}$`;
+        out.push({
+          axis,
+          key: axisKey(axis),
+          value: arr[index] ?? 0,
+          label: symbolled ?? `${name} $${sym}$`,
+          ...(lesson ? { named: true, multi: arr.length > 1 } : {}),
+        });
         if (out.length >= MAX_PARAMS) return out;
       }
     }
