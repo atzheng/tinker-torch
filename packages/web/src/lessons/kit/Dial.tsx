@@ -52,10 +52,11 @@ const isTextField = (t: EventTarget | null): boolean =>
  * it, or focus it and use the arrow keys (PageUp and PageDown: ten steps; Home and End: the ends).
  *
  * Undo: one drag is one undo step. Arrow keys pressed or held within 600 ms of each other are one
- * step, which is closed earlier by leaving the dial or by Ctrl/Cmd+Z (that then undoes it). A
- * Only one dial edit is open on the page: starting another (a second dial, or a second finger)
- * ends the first and keeps it as its own step; the first finger then does nothing. A
- * value set elsewhere (undo, Reset) moves the dial, which shows the true number even outside
+ * step, which is closed earlier by leaving the dial or by Ctrl/Cmd+Z (that then undoes it). Only
+ * one dial edit is open on the page: starting another (a second dial, or a second finger) ends
+ * the first and keeps it as its own step; the first finger then does nothing.
+ *
+ * A value set elsewhere (undo, Reset) moves the dial, which shows the true number even outside
  * `min`..`max`. Values are kept within -100 to 100.
  *
  * @example <Dial param="bias" min={0} max={1} step={0.01} />
