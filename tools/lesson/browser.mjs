@@ -377,6 +377,34 @@ async function moveDials(page) {
   }
 }
 
+/**
+ * Every option of every Swap on the page in turn, `look`ing after each, then back to what was
+ * chosen as the lesson opened (by undo when nothing was).
+ */
+async function tryOptions(page, look) {
+  const swaps = page.locator('[data-testid="swap"]');
+  for (let i = 0; i < (await swaps.count()); i++) {
+    const radios = swaps.nth(i).locator('input[type="radio"]');
+    const n = await radios.count();
+    const first = await radios.evaluateAll((els) => els.findIndex((e) => e.checked));
+    const steps = () => page.evaluate(() => window.__tinker.store.getState().past.length);
+    const before = await steps();
+    for (let k = 0; k < n; k++) {
+      if ((await lessonMessage(page)).length) return;
+      await radios.nth(k).check();
+      await settle(page, 100);
+      await look(` after choosing option ${k + 1} of a Swap`);
+    }
+    if (first >= 0) await radios.nth(first).check();
+    else {
+      for (let extra = (await steps()) - before; extra > 0; extra--) {
+        await page.evaluate(() => window.__tinker.store.getState().undo());
+      }
+    }
+    await settle(page, 100);
+  }
+}
+
 // --- one view ---
 
 /** Requests for these must not be answered with a page: Vite does so for a file that is missing. */
@@ -384,7 +412,7 @@ const FILES = ['image', 'font', 'media', 'script', 'stylesheet', 'fetch', 'xhr']
 
 /**
  * Opens the lesson in one viewport and theme. `problem(text)` is called for everything wrong.
- * With `interact`, the Dials are moved after the screenshot and then the answer is checked. The
+ * With `interact`, the Dials and Swaps are moved after the screenshot and then the answer is checked. The
  * context stays open (in `contexts`), so that later errors are still heard.
  */
 async function checkView(browser, view, { url, dir, answer, interact, problem, stage, contexts }) {
@@ -475,12 +503,18 @@ async function checkView(browser, view, { url, dir, answer, interact, problem, s
     }
     await settle(page);
     await look(' after moving the Dials');
+    stage('trying the Swaps');
+    try {
+      await tryOptions(page, look);
+    } catch (e) {
+      problem(`a Swap could not be tried: ${brief(e)}`);
+    }
   }
   const [stopped] = answer && result.loaded ? await lessonMessage(page) : [];
   if (stopped) {
     result.answer = {
       ok: null,
-      reason: `the lesson stopped while the Dials were being moved ("${oneLine(stopped)}")`,
+      reason: `the lesson stopped while the controls were being moved ("${oneLine(stopped)}")`,
     };
   } else if (answer && result.loaded) {
     stage('checking the answer');

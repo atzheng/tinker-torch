@@ -9,4 +9,5 @@ export { Loss, type LossProps } from './Loss.js';
 export { LossCurve, type LossCurveProps } from './LossCurve.js';
 export { Examples, type ExamplesProps } from './Examples.js';
 export { ModelCanvas } from './ModelCanvas.js';
+export { Swap, type SwapOption, type SwapProps } from './Swap.js';
 export { useLoss, useParam } from './hooks.js';
