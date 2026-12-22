@@ -134,11 +134,13 @@ export function scalarHostFor(from: Graph, to: Graph): ScalarCarry | null {
  * its own run: leaving a side (load, undo, redo) saves it, arriving restores it. Unlike hand
  * edits the record has no generation: nothing done on one side changes the other's weights.
  */
-type LoadRecord = { prev: Graph; before?: RunSnapshot; after?: RunSnapshot };
+// `prev` is weak: a strong one would keep every graph ever loaded alive, past HISTORY_LIMIT. Once it
+// has left the undo history nothing can cross the record again.
+type LoadRecord = { prev: WeakRef<Graph>; before?: RunSnapshot; after?: RunSnapshot };
 const loadRecords = new WeakMap<Graph, LoadRecord>();
 
 export function recordLoad(prev: Graph, next: Graph): void {
-  loadRecords.set(next, { prev });
+  loadRecords.set(next, { prev: new WeakRef(prev) });
 }
 
 export type LoadCrossing = {
@@ -151,11 +153,11 @@ export type LoadCrossing = {
 /** Set when a move of the graph from `from` to `to` crosses a load. */
 export function loadCrossingFor(from: Graph, to: Graph): LoadCrossing | null {
   const undone = loadRecords.get(from);
-  if (undone && undone.prev === to) {
+  if (undone && undone.prev.deref() === to) {
     return { leave: (run) => (undone.after = run), arrive: undone.before ?? null };
   }
   const redone = loadRecords.get(to);
-  if (redone && redone.prev === from) {
+  if (redone && redone.prev.deref() === from) {
     return { leave: (run) => (redone.before = run), arrive: redone.after ?? null };
   }
   return null;

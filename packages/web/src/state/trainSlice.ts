@@ -245,8 +245,11 @@ export type SavedRun = {
   generation: number;
 };
 
-/** A whole run, loss history included: what each side of a load keeps. */
-export type RunSnapshot = SavedRun &
+/**
+ * A whole run, loss history included: what each side of a load keeps. No graph: `hostGraph` would
+ * link the loaded graph to the one before it (see `LoadRecord`); the side arrived at stands in.
+ */
+export type RunSnapshot = Omit<SavedRun, 'hostGraph'> &
   Pick<Runtime, 'history' | 'best' | 'stepLog' | 'step' | 'trainLoss' | 'valLoss'>;
 
 type Runtime = {
@@ -426,7 +429,17 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
   function snapshotRun(): RunSnapshot {
     const { best, step, trainLoss, valLoss } = rt;
     const history = rt.history.slice(); // pushed into in place
-    return { ...saveRun(), history, best, stepLog: rt.stepLog, step, trainLoss, valLoss };
+    const run: Partial<SavedRun> = saveRun();
+    delete run.hostGraph;
+    return {
+      ...(run as Omit<SavedRun, 'hostGraph'>),
+      history,
+      best,
+      stepLog: rt.stepLog,
+      step,
+      trainLoss,
+      valLoss,
+    };
   }
 
   function clearRun(): void {
@@ -492,9 +505,9 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     stopLoop();
 
     if (restored) {
-      const { host, hostGraph, hostAnalysis, lastFits, seed } = restored;
+      const { host, hostAnalysis, lastFits, seed } = restored;
       const { history, best, stepLog, step, trainLoss, valLoss } = restored;
-      Object.assign(rt, { host, hostGraph, hostAnalysis, lastFits, seed });
+      Object.assign(rt, { host, hostGraph: graph, hostAnalysis, lastFits, seed });
       Object.assign(rt, { best, stepLog, step, trainLoss, valLoss, history: history.slice() });
     }
 
