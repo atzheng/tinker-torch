@@ -2,15 +2,29 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { connect, deleteEdge } from '@tinker/core';
+import { connect, deleteEdge, parseGraph } from '@tinker/core';
 import { beginWeightEdit } from '../src/canvas/weightEdit.js';
 import { loadEngine } from '../src/engine.js';
-import { Dial, EditButtons } from '../src/lessons/kit/index.js';
+import { Dial, EditButtons, LossCurve, Swap } from '../src/lessons/kit/index.js';
 import { cleanFloat } from '../src/lessons/kit/values.js';
-import { closeLesson, openLesson } from '../src/lessons/session.js';
+import { closeLesson, graphKey, openLesson } from '../src/lessons/session.js';
 import { useStore } from '../src/state/store.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+window.matchMedia = ((q: string) => ({
+  matches: false,
+  media: q,
+  addEventListener() {},
+  removeEventListener() {},
+})) as unknown as typeof window.matchMedia;
+HTMLCanvasElement.prototype.getContext = (() =>
+  null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 
 const s = () => useStore.getState();
 const bias = () => cleanFloat(s().host?.['bias']?.b?.[0] as number);
@@ -169,4 +183,59 @@ test('history from before the visit is out of reach', async () => {
   await act(() => openLesson('_swap'));
   await mount();
   expect(off()).toEqual([true, true, true]);
+});
+
+test('a Swap there and back is the start again, and Reset then keeps the paint', async () => {
+  await mount(
+    <>
+      <Swap
+        into="loss"
+        options={[
+          { from: 'err', label: 'Squared' },
+          { from: 'abs', label: 'Absolute' },
+        ]}
+      />
+      <LossCurve param="bias" range={[15, 55]} exploredOnly />
+      <EditButtons />
+    </>,
+  );
+  const radio = (v: string) =>
+    act(() => (page.querySelector(`input[value="${v}"]`) as HTMLInputElement).click());
+  const painted = () =>
+    page.querySelector('[data-testid="loss-curve-1d"]')?.getAttribute('data-painted');
+  const listed = wires();
+  await radio('abs');
+  await radio('err');
+  expect(wires()).not.toEqual(listed);
+  expect(off()).toEqual([false, true, true]);
+
+  await setBias(30);
+  const before = painted();
+  await press('reset');
+  expect(wires()).toEqual(listed);
+  expect(painted()).toContain(before as string);
+});
+
+test('a wire deleted and drawn again is the start again', async () => {
+  await mount();
+  act(() => void s().apply(deleteEdge(s().graph, 0)));
+  expect(off()[2]).toBe(false);
+  act(() => void s().apply(connect(s().graph, 'bias.out', 'diff.a')));
+  expect(off()[2]).toBe(true);
+});
+
+test('the order of the two wires into one variadic input counts', () => {
+  const parsed = parseGraph({
+    ...s().graph,
+    nodes: [...s().graph.nodes, { id: 'join', type: 'sum' }],
+    edges: [...s().graph.edges, ['err', 'join'], ['abs', 'join']],
+  });
+  if (!parsed.ok) throw new Error(parsed.error);
+  const { graph } = parsed;
+  const rest = graph.edges.slice(0, -2);
+  const [a, b] = graph.edges.slice(-2) as [(typeof graph.edges)[0], (typeof graph.edges)[0]];
+  const swapped = { ...graph, edges: [...rest, b, a] };
+  expect(graphKey(swapped)).not.toBe(graphKey(graph));
+  const elsewhere = { ...graph, edges: [...graph.edges.slice(1), ...graph.edges.slice(0, 1)] };
+  expect(graphKey(elsewhere)).toBe(graphKey(graph));
 });

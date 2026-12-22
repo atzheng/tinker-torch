@@ -23,7 +23,8 @@ export type EditButtonsProps = {
  * Reset puts the lesson back as it opened: the parameters at their start values and the model as
  * the file has it (a deleted wire comes back, a `Swap` returns). It is one undo step, so Undo after
  * a tap by mistake gives the student's work back. What a `LossCurve` with `exploredOnly` has
- * painted stays: the visit goes on.
+ * painted stays, unless Reset changes the wiring or the loss: then the curve starts afresh, and
+ * Undo does not bring the paint back.
  *
  * Pressing a button first ends a drag or arrow keys still open on a slider or the canvas, as its
  * own step. A button with nothing to do is marked disabled but keeps the keyboard's focus.

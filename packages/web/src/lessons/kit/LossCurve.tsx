@@ -4,6 +4,7 @@ import { LossCurveView } from '../../results/LossCurveView.js';
 import { useLossName, useNodeName } from '../../state/nodeNames.js';
 import { useStore } from '../../state/store.js';
 import { TexText } from '../../tex/Tex.js';
+import { canonicalEdges } from '../session.js';
 import { useParamInfo } from './hooks.js';
 import { Problem } from './Problem.js';
 import styles from './kit.module.css';
@@ -50,7 +51,10 @@ export function LossCurve({
   const name = useNodeName(param);
   const lossName = useLossName() ?? 'loss';
   // Moving a parameter by hand copies the graph: only a change of the model starts over.
-  const runKey = useMemo(() => JSON.stringify([graph.nodes, graph.edges, graph.data]), [graph]);
+  const runKey = useMemo(
+    () => JSON.stringify([graph.nodes, canonicalEdges(graph), graph.data]),
+    [graph],
+  );
   if (info.problem) return <Problem text={info.problem} />;
   if (range && !(range[1] > range[0])) {
     return <Problem text="A LossCurve range needs its first number below its second." />;

@@ -9,6 +9,7 @@ import {
   isRealSet,
   loadRealSet,
   parseFile,
+  resolveEdge,
   saveCsvRegistry,
   type Graph,
   type HostParams,
@@ -161,11 +162,42 @@ function loadModel(file: Parameters<typeof loadParsed>[0]): string | null {
   return r.message;
 }
 
+/**
+ * The wires as resolved ports, sorted by the input they feed: the edits append a wire at the end
+ * of the list, so the same model can list its wires in another order. Wires into one input keep
+ * theirs (a variadic input's order is part of the model).
+ */
+export function canonicalEdges({ nodes, edges }: Graph): [string, string][] {
+  return edges
+    .map((edge): [string, string] => {
+      const r = resolveEdge(nodes, edge);
+      return r.ok ? [r.from.node, `${r.to.node}.${r.to.port}`] : [edge[0], edge[1]];
+    })
+    .sort(([, a], [, b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** A graph as text that is equal for two graphs that look and compute the same. */
+export function graphKey(graph: Graph): string {
+  const pin = (ref: string) => ref.replace(/\.out$/, '');
+  const value = {
+    ...graph,
+    edges: canonicalEdges(graph),
+    predictions: graph.predictions.map(pin),
+    loss: graph.loss && pin(graph.loss),
+  };
+  // Keys sorted: a setting changed and changed back moves to the end of its piece.
+  return JSON.stringify(value, (_, v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v,
+  );
+}
+
 /** The open lesson as it opened: what `resetLesson` goes back to. */
 let opening: {
   file: Parameters<typeof loadParsed>[0];
   graph: Graph;
-  graphText: string;
+  key: string;
   host: HostParams | null;
 } | null = null;
 
@@ -180,7 +212,7 @@ const sameValues = (a: Float32Array | undefined, b: Float32Array | undefined): b
 export function atLessonStart(graph: Graph, host: HostParams | null): boolean {
   if (!opening) return true;
   // An undo gives back the very object; a reset, or an edit taken back, an equal one.
-  if (graph !== opening.graph && JSON.stringify(graph) !== opening.graphText) return false;
+  if (graph !== opening.graph && graphKey(graph) !== opening.key) return false;
   const start = opening.host;
   if (!start || !host) return start === host;
   const ids = Object.keys(start);
@@ -229,7 +261,7 @@ export async function openLesson(slug: string): Promise<void> {
     const problem = loadModel(parsed.file);
     if (problem) return void fail(INVALID_MODEL + problem);
     const { graph, host } = useStore.getState();
-    opening = { file: parsed.file, graph, graphText: JSON.stringify(graph), host };
+    opening = { file: parsed.file, graph, key: graphKey(graph), host };
     useLessonStore.setState({ current: { slug, key, status: 'ready', lesson } });
   } catch (e) {
     console.error(e);
