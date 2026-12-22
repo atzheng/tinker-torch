@@ -29,6 +29,14 @@ export function StepLog() {
     [host, order, lesson],
   );
   const lossName = useLossName();
+  const freeBias = useStore((s) => {
+    const ref = s.graph.predictions[0];
+    const id = ref === undefined ? undefined : parsePort(ref).node;
+    return (
+      s.graph.nodes.some((n) => n.id === id && n.type === 'bias') &&
+      !s.graph.edges.some((e) => parsePort(e[1]).node === id)
+    );
+  });
   const predRef = useStore((s) => s.graph.predictions[0]);
   if (!host || params.length === 0) return null;
   const small = params.length <= STEP_LOG_MAX_PARAMS;
@@ -40,12 +48,12 @@ export function StepLog() {
   const names = full.map((n, i) =>
     !params[i]?.named && sym.filter((x) => x === sym[i]).length === 1 ? (sym[i] ?? n) : n,
   );
-  // The prediction column takes the pinned value's symbol, unless that is a parameter's own column.
+  // A named free Bias that is the prediction already has its column: a second one would repeat it.
+  // Any other prediction keeps a column, headed by the pinned value's own symbol when it has one.
   const pred = predRef === undefined ? undefined : parsePort(predRef).node;
-  const predSymbol =
-    pred === undefined || params.some((p) => p.axis.node === pred)
-      ? undefined
-      : nameOfNode(lesson, pred)?.symbol;
+  const isParam = pred !== undefined && params.some((p) => p.axis.node === pred);
+  const hidePred = isParam && nameOfNode(lesson, pred) !== undefined && freeBias;
+  const predSymbol = pred === undefined || isParam ? undefined : nameOfNode(lesson, pred)?.symbol;
   const hasSlope = rows.some((r) => r.slopes !== null);
   const panelTitle = useUiLabel('panel-step-log', 'Steps');
   return (
@@ -64,22 +72,25 @@ export function StepLog() {
       ) : (
         <div className={own.wrap}>
           <p className={own.caption}>
-            Parameters and ŷ are after the step; slope and loss are before it.
+            {hidePred ? 'Parameters are' : 'Parameters and ŷ are'} after the step; slope and loss
+            are before it.
             {hasSlope ? ' New value = old value - learning rate x slope.' : ''}
           </p>
           <table className={own.table}>
             <thead>
               <tr>
                 <th scope="col">step</th>
-                {names.map((n) => (
-                  <th key={n} scope="col">
+                {names.map((n, i) => (
+                  <th key={params[i]?.key} scope="col">
                     <TexText>{n}</TexText>
                   </th>
                 ))}
-                <th scope="col">{predSymbol === undefined ? 'ŷ' : <Tex src={predSymbol} />}</th>
+                {!hidePred && (
+                  <th scope="col">{predSymbol === undefined ? 'ŷ' : <Tex src={predSymbol} />}</th>
+                )}
                 {hasSlope &&
-                  names.map((n) => (
-                    <th key={`s${n}`} scope="col">
+                  names.map((n, i) => (
+                    <th key={`s${params[i]?.key}`} scope="col">
                       slope <TexText>{n}</TexText>
                     </th>
                   ))}
@@ -93,7 +104,7 @@ export function StepLog() {
                   {r.values.map((v, i) => (
                     <td key={i}>{num(v)}</td>
                   ))}
-                  <td>{num(r.prediction)}</td>
+                  {!hidePred && <td>{num(r.prediction)}</td>}
                   {hasSlope && r.slopes?.map((v, i) => <td key={`s${i}`}>{num(v)}</td>)}
                   <td>{num(r.loss)}</td>
                 </tr>

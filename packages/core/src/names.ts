@@ -152,23 +152,74 @@ const ACCENTS: Record<string, string> = {
   vec: '\u20D7',
 };
 
+/** The `{...}` group or single token at `at` (after spaces): its contents and where it ends. */
+function argumentAt(s: string, at: number): [string, number] {
+  let i = at;
+  while (s[i] === ' ') i++;
+  if (s[i] !== '{') {
+    const token = /^(\\[A-Za-z]+|\\.|.)?/s.exec(s.slice(i))?.[0] ?? '';
+    return [token, i + token.length];
+  }
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    if (s[j] === '\\') j++;
+    else if (s[j] === '{') depth++;
+    else if (s[j] === '}' && --depth === 0) return [s.slice(i + 1, j), j + 1];
+  }
+  return [s.slice(i + 1), s.length];
+}
+
+/** Replaces the lesson's macros by their bodies, arguments in place; depth and length are bounded. */
+function expandMacros(s: string, macros: Macros, depth = 0): string {
+  const command = /\\[A-Za-z]+/g;
+  let out = '';
+  let from = 0;
+  for (let m = command.exec(s); m && out.length < 2000; m = command.exec(s)) {
+    if (depth > 8 || !Object.hasOwn(macros, m[0])) continue;
+    const body = macros[m[0]] as string;
+    // As KaTeX counts them: `#1`, `#2`, ... in turn, so a colour such as `#699C52` is not one.
+    const plain = body.replace(/##/g, '');
+    let count = 0;
+    while (count < 9 && plain.includes(`#${count + 1}`)) count++;
+    let end = command.lastIndex;
+    const args: string[] = [];
+    for (let k = 0; k < count; k++) {
+      const [arg, next] = argumentAt(s, end);
+      args.push(arg);
+      end = next;
+    }
+    const filled = body
+      .replace(/##|#([1-9])/g, (hole, k: string | undefined) =>
+        k === undefined ? '#' : +k > count ? hole : (args[+k - 1] ?? ''),
+      )
+      .slice(0, 2000);
+    out += `${s.slice(from, m.index)}{${expandMacros(filled, macros, depth + 1)}}`;
+    from = command.lastIndex = end;
+  }
+  return (out + s.slice(from)).slice(0, 2000);
+}
+
+/** Commands that only style their argument. */
+const STYLES =
+  /\\(?:text[a-z]*|math(?:rm|bf|it|sf|tt|cal|bb|frak|scr)|boldsymbol|bm|operatorname)\s*\{([^{}]*)\}/g;
+const FRACTION = /\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g;
+
+/** Applies `replace` until nothing changes (nested braces are reduced from the inside), at most 8 times. */
+function repeatedly(s: string, pattern: RegExp, to: string): string {
+  for (let i = 0; i < 8; i++) {
+    const next = s.replace(pattern, to);
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+
 /** A best-effort plain-text reading of TeX (`\ph(\text{late})` becomes `p̂(late)`). Never leaves a backslash. */
 export function texToPlain(tex: string, macros: Macros = {}): string {
-  let s = tex;
-  // Macros first, a bounded number of rounds, arguments as plain `{...}` groups.
-  for (let round = 0; round < 8 && s.length < 2000; round++) {
-    let changed = false;
-    s = s.replace(/\\[A-Za-z]+/g, (cmd) => {
-      if (!Object.hasOwn(macros, cmd)) return cmd;
-      changed = true;
-      return `{${macros[cmd] as string}}`;
-    });
-    if (!changed) break;
-  }
+  let s = expandMacros(tex.slice(0, 2000), macros).replace(/\\(?:text)?color\s*\{[^{}]*\}/g, '');
+  s = repeatedly(s, STYLES, '$1');
+  s = repeatedly(s, FRACTION, '$1/$2');
   return s
-    .slice(0, 2000)
-    .replace(/\\(?:text)?color\s*\{[^{}]*\}/g, '')
-    .replace(/##?[1-9]/g, '')
     .replace(
       /\\(hat|widehat|bar|overline|tilde|vec)(?![A-Za-z])\s*(?:\{\s*([^{}])([^{}]*)\}|([^\s\\{}]))/g,
       (_, a: string, first: string | undefined, rest: string | undefined, bare: string) =>
@@ -177,9 +228,7 @@ export function texToPlain(tex: string, macros: Macros = {}): string {
     .replace(/\\([A-Za-z]+)/g, (_, c: string) =>
       Object.hasOwn(GREEK, c)
         ? (GREEK[c] as string)
-        : /^(text|mathrm|mathbf|mathit|mathsf|operatorname|boldsymbol|left|right|displaystyle)/.test(
-              c,
-            )
+        : /^(left|right|displaystyle)$/.test(c)
           ? ''
           : ` ${c} `,
     )

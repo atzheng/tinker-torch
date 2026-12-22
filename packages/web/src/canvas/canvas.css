@@ -335,6 +335,24 @@ path.tk-hit {
   font-size: 14px;
   font-weight: 600;
 }
+/* A lesson's name can be long: one line, cut short of the Delete button (the full name is the tooltip). */
+.tk-inspector-title[data-named='true'] {
+  margin-right: 92px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tk-inspector-title[data-named='true'][data-docs='true'] {
+  margin-right: 120px;
+}
+@media (pointer: coarse) {
+  .tk-inspector-title[data-named='true'] {
+    margin-right: 100px;
+  }
+  .tk-inspector-title[data-named='true'][data-docs='true'] {
+    margin-right: 134px;
+  }
+}
 .tk-inspector-title code,
 .tk-inspector code {
   color: var(--text-muted);

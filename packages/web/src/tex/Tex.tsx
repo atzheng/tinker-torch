@@ -44,7 +44,6 @@ export function texHtml(src: string, macros?: Macros): string {
         displayMode: false,
         strict: 'ignore',
         // Macros come from files and links: bound what they can draw. KaTeX writes into the object.
-        maxExpand: 200,
         maxSize: 50,
         macros: { ...macros },
       });

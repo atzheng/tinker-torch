@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand';
-import type { Check, HostParams, Macros, Names, NodeId, Show } from '@tinker/core';
+import type { Check, Graph, HostParams, Macros, Names, NodeId, Show } from '@tinker/core';
 
 /** What a loaded preset leaves in the store (CONTRACTS.md section 12). */
 export type ActivePreset = {
@@ -11,12 +11,40 @@ export type ActivePreset = {
   /** Lesson names of nodes and the KaTeX macros they use; read through `state/nodeNames.ts`. */
   names?: Names;
   macros?: Macros;
+  /** Set on the copy an edit makes to drop a removed node's name: the preset it is a copy of. */
+  origin?: ActivePreset;
   checks?: Check[];
   /** Initial panel toggle states (`Preset.options`); read with `useUiOption`. */
   options?: Record<string, boolean | string>;
   /** Locked piece ids that exist in the loaded graph (unknown ids in the file are ignored). */
   locked: NodeId[];
 };
+
+/** The identity of a preset across the copies edits make of it (prompt and toggle state follow it). */
+export const presetKey = (p: ActivePreset | null): ActivePreset | null => p?.origin ?? p;
+
+/**
+ * `preset` after an edit from `before` to `after`: a node that was removed, or replaced by another
+ * type of piece under its id, loses its name, so a later piece that reuses the id does not get it.
+ */
+export function pruneNames(
+  preset: ActivePreset | null,
+  before: Graph,
+  after: Graph,
+): ActivePreset | null {
+  if (!preset?.names) return preset;
+  const type = new Map(after.nodes.map((n) => [n.id, n.type]));
+  const gone = new Set(before.nodes.filter((n) => type.get(n.id) !== n.type).map((n) => n.id));
+  const all = Object.entries(preset.names);
+  const kept = all.filter(([id]) => !gone.has(id));
+  if (kept.length === all.length) return preset;
+  const { names: _, ...rest } = preset;
+  return {
+    ...rest,
+    ...(kept.length > 0 ? { names: Object.fromEntries(kept) } : {}),
+    origin: preset.origin ?? preset,
+  };
+}
 
 export type PresetSlice = {
   /**
@@ -62,10 +90,10 @@ export const createPresetSlice: StateCreator<PresetSlice, [], [], PresetSlice> =
   setOptionEdit: (id, value, epoch) =>
     set((s) => {
       const cur = s.optionEdits;
-      const same = cur !== null && cur.preset === s.preset && cur.epoch === epoch;
+      const same = cur !== null && cur.preset === presetKey(s.preset) && cur.epoch === epoch;
       return {
         optionEdits: {
-          preset: s.preset,
+          preset: presetKey(s.preset),
           epoch,
           values: { ...(same ? cur.values : {}), [id]: value },
         },

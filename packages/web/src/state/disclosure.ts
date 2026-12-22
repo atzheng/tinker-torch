@@ -1,3 +1,4 @@
+import { presetKey } from './presetSlice.js';
 import { predictionChain } from '../plot/histogramPure.js';
 import { plotIndex } from './plotPrediction.js';
 import { shownSurfaceParams } from '../plot/lossSurface.js';
@@ -82,7 +83,12 @@ export function useUiOption(id: string, dflt = false): [boolean, (v: boolean) =>
     const o = s.preset?.options?.[id];
     const init = typeof o === 'boolean' ? o : dflt;
     const e = s.optionEdits;
-    if (!isShown(s.show?.ui, id) || e === null || e.preset !== s.preset || e.epoch !== epoch) {
+    if (
+      !isShown(s.show?.ui, id) ||
+      e === null ||
+      e.preset !== presetKey(s.preset) ||
+      e.epoch !== epoch
+    ) {
       return init;
     }
     return e.values[id] ?? init;

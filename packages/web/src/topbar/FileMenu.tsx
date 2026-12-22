@@ -39,13 +39,7 @@ export function saveText(withWeights: boolean): string {
   if (preset.instructions !== undefined) doc['instructions'] = preset.instructions;
   if (preset.labels) doc['labels'] = preset.labels;
   if (preset.options) doc['options'] = preset.options;
-  if (preset.names) {
-    // A named piece may have been deleted since: a file that names it would not open.
-    const kept = Object.entries(preset.names).filter(([id]) =>
-      graph.nodes.some((n) => n.id === id),
-    );
-    if (kept.length > 0) doc['names'] = Object.fromEntries(kept);
-  }
+  if (preset.names) doc['names'] = preset.names;
   if (preset.macros) doc['macros'] = preset.macros;
   if (preset.checks !== undefined) doc['checks'] = preset.checks;
   if (preset.locked.length > 0) doc['locked'] = preset.locked;

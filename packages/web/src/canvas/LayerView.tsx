@@ -115,7 +115,7 @@ function GhostBody(props: { node: Node; w: number; h: number; pred: boolean; tab
   return (
     <g className="tk-ghost-body" data-testid={`ghost-${node.id}`} data-tab={tab}>
       <rect className="tk-ghost-rect" x={0} y={0} width={w} height={h} rx={NODE_RADIUS} />
-      {named && !pred ? (
+      {named ? (
         <SvgName name={named} className="tk-ghost-name" x={12} y={h / 2 - 2} width={w - 16} />
       ) : (
         <text className="tk-ghost-name" x={12} y={h / 2 - 2}>
