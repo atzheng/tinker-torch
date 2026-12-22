@@ -83,6 +83,7 @@ export const NOT_KEPT: Record<Exclude<DataKey, (typeof KEPT)[number]>, string> =
   diverged: 'kept by saveRun',
   engineStatus: 'belongs to the one engine, not to a graph',
   running: 'the loop is stopped on entering and leaving',
+  runId: 'a counter of runs; only its changes are read',
   step: 'the loss history of the run is not kept',
   trainLoss: 'the loss history of the run is not kept',
   valLoss: 'the loss history of the run is not kept',

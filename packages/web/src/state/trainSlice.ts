@@ -142,6 +142,12 @@ export type TrainSlice = {
   /** Immutable snapshot of the current parameters, published at most once per frame. */
   host: HostParams | null;
   /**
+   * Which run the weights belong to: a new number on Reset, New random start, a load (and undo or
+   * redo across one), a structural or data change and `loadHost`. Hand edits, their undo and redo,
+   * training, Restore best and `graph.train` changes keep it.
+   */
+  runId: number;
+  /**
    * Counts `writeParams` calls, in the same store update as their `host`: what tells a hand edit
    * (or its undo) during a run apart from a training frame.
    */
@@ -270,6 +276,7 @@ type Runtime = {
   best: Best | null;
   stepLog: StepLogRow[];
   step: number;
+  runId: number;
   trainLoss: number | null;
   valLoss: number | null;
   valBatch: Batch | null;
@@ -294,6 +301,7 @@ const rt: Runtime = {
   best: null,
   stepLog: [],
   step: 0,
+  runId: 0,
   trainLoss: null,
   valLoss: null,
   valBatch: null,
@@ -345,6 +353,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       best: rt.best,
       stepLog: rt.stepLog,
       host,
+      runId: rt.runId,
       liveLoss: computeLiveLoss(),
       exampleStats: computeExampleStats(),
       ...extra,
@@ -443,6 +452,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
   }
 
   function clearRun(): void {
+    rt.runId += 1;
     rt.history = [];
     rt.best = null;
     rt.stepLog = [];
@@ -509,6 +519,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
       const { history, best, stepLog, step, trainLoss, valLoss } = restored;
       Object.assign(rt, { host, hostGraph: graph, hostAnalysis, lastFits, seed });
       Object.assign(rt, { best, stepLog, step, trainLoss, valLoss, history: history.slice() });
+      rt.runId += 1; // the other side's run is back
     }
 
     const fits = treeFitsOf(graph, dataset);
@@ -533,6 +544,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
         exampleStats: null,
         host: null, // rt.host belongs to an earlier graph; the canvas must not see it with this one
         step: rt.step,
+        runId: rt.runId,
         trainLoss: rt.trainLoss,
         valLoss: rt.valLoss,
         history: rt.history.slice(),
@@ -784,6 +796,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     diverged: false,
     probIssue: null,
     step: 0,
+    runId: 0,
     trainLoss: null,
     valLoss: null,
     history: [],
