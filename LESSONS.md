@@ -132,9 +132,9 @@ Import only `react`, files in your own folder, and `../kit/index.js` (lint enfor
 | `defineLesson` | declares `slug`, `title`, `model`, `view`, `answer` |
 | `Split`, `Stack` | cells side by side, or one above the other; `sizes` are shares or `'auto'` (the size of the content). Nesting works, but inside an `'auto'` cell the shares along that direction are ignored, and a part that fills its cell (`NumberLine`, `LossCurve`, `ModelCanvas`, `Examples`) gets only a small minimum size |
 | `Dial` | slider for one Weight or Bias: `param`, `min`, `max` (within -100 to 100), `step` |
-| `NumberLine` | every target value as a dot, and the prediction as a line to drag: `param`, `min`, `max` (within -100 to 100, containing every target), `step`, `misses` (`true`, or `'arcs'` for squared error), `title`, `label` (axis, with units). The prediction must be one Bias (no sigmoid), the target a number |
+| `NumberLine` | every target value as a dot, and the prediction as a line to drag: `param`, `min`, `max` (within -100 to 100, containing every target), `step`, `misses` (`true`, or `'arcs'`: arcs too, only while the loss is squared error), `title`, `label` (axis, with units). The prediction must be one Bias (no sigmoid), the target a number |
 | `Loss` | large training loss; `mode` is `mean`, `total` or `likelihood` |
-| `LossCurve` | loss against one `param`: `range`, `exploredOnly`, `tangent`, `title` |
+| `LossCurve` | loss against one `param`: `range`, `exploredOnly`, `tangent`, `title`. `underNumberLine`: same x axis as the `NumberLine` above (same `Stack`; `range` = its `min`, `max`) |
 | `Examples` | one cell per training row: its loss, or for log loss the probability of what happened. **Never the target value**; `NumberLine` shows those |
 | `ModelCanvas` | the model drawn as a graph (see below); give it room |
 | `Swap` | radio buttons that choose which piece feeds an input, such as squared or absolute error: `into`, `options` of `{ from, label }`, `title`. Every `from` piece is in the model; only the chosen one is wired to `into`. Lock `into` and every `from` piece, or a student with a `ModelCanvas` can rewire one and break the control (Swap ignores locks) |

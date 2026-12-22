@@ -108,6 +108,7 @@ export function LossCurveView({
   explored,
   tangent: tan,
   range: fixed,
+  xAxis,
   stable = false,
   controls,
 }: {
@@ -126,6 +127,8 @@ export function LossCurveView({
   tangent: boolean;
   /** A fixed axis; absent, the axis follows the values visited. */
   range?: [number, number] | undefined;
+  /** Equal side margins and ticks of the caller's (a lesson's axis shared with a `NumberLine`). */
+  xAxis?: { side: number; ticks: (width: number) => { at: number; text: string }[] } | undefined;
   /** A vertical axis that does not follow the dot (lessons); the dot then stays inside the plot. */
   stable?: boolean;
   controls?: ReactNode;
@@ -245,7 +248,7 @@ export function LossCurveView({
 
   const draw: DrawFn = (ctx, w, h, c) => {
     if (!range || !data) return;
-    const m = MARGINS;
+    const m = xAxis ? { ...MARGINS, l: xAxis.side, r: xAxis.side } : MARGINS;
     const xs = linearScale(range[0], range[1], m.l, w - m.r);
     const ys = linearScale(data.y.lo, data.y.hi, h - m.b, m.t);
     ctx.save();
@@ -284,6 +287,7 @@ export function LossCurveView({
       drawCircle(ctx, c, xs.px(cur), m.t + 6, false); // an infinite loss: an open ring at the top
     }
     ctx.restore();
+    const marks = xAxis?.ticks(w - m.l - m.r);
     drawAxes(
       ctx,
       c,
@@ -292,8 +296,9 @@ export function LossCurveView({
       m,
       xs,
       ys,
-      niceTicks(range[0], range[1], 5),
+      marks ? marks.map((k) => k.at) : niceTicks(range[0], range[1], 5),
       niceTicks(data.y.lo, data.y.hi, 4),
+      marks && ((v) => marks.find((k) => k.at === v)?.text ?? ''),
     );
     drawLegend(
       ctx,
@@ -310,7 +315,7 @@ export function LossCurveView({
     if (stable) drawDot(ctx, c, xs, ys, range, data, cur, m.t);
   };
 
-  const ref = usePlotCanvas(draw, [data, range, hostKey, lossName, macros]);
+  const ref = usePlotCanvas(draw, [data, range, hostKey, lossName, macros, xAxis?.side]);
   // Kept (as a dash) while the slope is not finite, so a drag never changes the header's height.
   const slopeText = data && data.slope !== null ? `slope ${formatSlope(data.slope)}` : null;
   return (
@@ -335,7 +340,7 @@ export function LossCurveView({
       {controls}
       <div className={styles.plot}>
         <canvas ref={ref} aria-label="Loss against one parameter" />
-        <AxisLabels x={xLabel} y={lossName} />
+        <AxisLabels x={xLabel} y={lossName} right={xAxis?.side} />
       </div>
     </div>
   );

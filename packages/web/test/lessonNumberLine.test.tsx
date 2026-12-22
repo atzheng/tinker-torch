@@ -2,11 +2,12 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { parseFile } from '@tinker/core';
+import { connect, parseFile } from '@tinker/core';
 import { loadEngine } from '../src/engine.js';
+import meanModel from '../src/lessons/l1-mean/model.json';
 import lineModel from '../src/lessons/_line/model.json';
 import testModel from '../src/lessons/_test/model.json';
-import { Dial, NumberLine } from '../src/lessons/kit/index.js';
+import { Dial, LossCurve, NumberLine } from '../src/lessons/kit/index.js';
 import { arcFlattening, placeDots } from '../src/lessons/kit/numberLineLayout.js';
 import { onStroke } from '../src/canvas/weightEdit.js';
 import { useStore } from '../src/state/store.js';
@@ -77,6 +78,23 @@ test('misses="arcs" adds one arc per miss', async () => {
   expect(host.querySelectorAll('path')).toHaveLength(10);
 });
 
+test('arcs go under absolute error and come back, the lines stay', async () => {
+  load(meanModel);
+  await mount(<NumberLine param="bias" min={15} max={55} misses="arcs" />);
+  const wire = (from: string) => act(() => void s().apply(connect(s().graph, from, 'loss')));
+  expect(host.querySelectorAll('path')).toHaveLength(10);
+  wire('abs');
+  expect(host.querySelectorAll('path')).toHaveLength(0);
+  expect(all('numberline-miss')).toHaveLength(10);
+  wire('err');
+  expect(host.querySelectorAll('path')).toHaveLength(10);
+});
+
+test('a LossCurve under a NumberLine needs a range', async () => {
+  await mount(<LossCurve param="bias" underNumberLine />);
+  expect(problem()).toContain('needs its min and max as the range');
+});
+
 test('arrow keys are one undo step and paint strokes; Home and End jump', async () => {
   await mount(line);
   const strokes: [number, number][] = [];
@@ -97,7 +115,7 @@ test('arrow keys are one undo step and paint strokes; Home and End jump', async 
 
 test('a drag is one undo step, snapped to the step', async () => {
   await mount(line);
-  const rect = { left: 0, width: 468, top: 0, height: 200 } as DOMRect; // 10 px per minute
+  const rect = { left: 0, width: 528, top: 0, height: 200 } as DOMRect; // 10 px per minute
   slider().getBoundingClientRect = () => rect;
   const pointer = (type: string, x: number) =>
     act(() => {
@@ -105,10 +123,10 @@ test('a drag is one undo step, snapped to the step', async () => {
       Object.defineProperties(e, { pointerId: { value: 1 }, pointerType: { value: 'touch' } });
       slider().dispatchEvent(e);
     });
-  pointer('pointerdown', 34 + 100);
+  pointer('pointerdown', 64 + 100);
   expect(bias()).toBe(25);
-  pointer('pointermove', 34 + 150);
-  pointer('pointerup', 34 + 170.4);
+  pointer('pointermove', 64 + 150);
+  pointer('pointerup', 64 + 170.4);
   expect(bias()).toBe(32);
   expect(s().past).toHaveLength(1);
   act(() => s().undo());

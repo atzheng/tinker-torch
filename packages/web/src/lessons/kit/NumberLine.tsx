@@ -1,15 +1,21 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { niceTicks } from '../../plot/axes.js';
 import { predictionChain } from '../../plot/histogramPure.js';
 import { axisLabel } from '../../state/names.js';
 import { plainMixed } from '../../state/nodeNames.js';
 import { useStore } from '../../state/store.js';
 import { TexText } from '../../tex/Tex.js';
 import { useParamInfo } from './hooks.js';
-import { arcFlattening, placeDots } from './numberLineLayout.js';
+import {
+  arcFlattening,
+  axisSide,
+  axisTicks,
+  NUMBERS_UP_TO,
+  placeDots,
+} from './numberLineLayout.js';
 import { Problem } from './Problem.js';
+import { isSquaredError } from './squaredError.js';
 import { limitProblem, useKitName, useSliderEdit } from './useSliderEdit.js';
-import { cleanFloat, decimalsOf, defaultStep, showValue } from './values.js';
+import { cleanFloat, defaultStep, showValue } from './values.js';
 import styles from './NumberLine.module.css';
 
 /**
@@ -31,7 +37,8 @@ export type NumberLineProps = {
   /**
    * Draw each example's miss. `true`: a line from its dot to the prediction, as long as the miss
    * (right for absolute and for squared error). `'arcs'`: also an arc over it whose area grows
-   * with the miss squared, for squared error.
+   * with the miss squared, drawn only while the model's loss is the mean squared error (so they go
+   * when a `Swap` changes the loss).
    */
   misses?: boolean | 'arcs';
   /** Heading, with `$...$` for maths. */
@@ -43,7 +50,7 @@ export type NumberLineProps = {
 /**
  * The target of every training example as a dot on a number line, with the model's prediction as
  * a vertical line that can be dragged. Needs a model whose prediction is one Bias, and a number
- * as the target. Fills its cell.
+ * as the target. Fills its cell. A `LossCurve underNumberLine` below it shares its x axis.
  *
  * Drag or tap anywhere in the plot, or focus it and use the arrow keys (PageUp and PageDown: ten
  * steps; Home and End: the ends). Undo works as on a `Dial`: one drag is one step.
@@ -98,32 +105,11 @@ export function NumberLine(props: NumberLineProps) {
   );
 }
 
-/** Least space left and right of the axis, and the space above and below it. */
-const SIDE = 34;
+/** The space above and below the axis. */
 const TOP = 21;
 const BOTTOM = 20;
 /** Rows of this height and up have room for a number. */
 const NUMBER_GAP = 11;
-const NUMBERS_UP_TO = 60;
-/** A little over the width of one character of a number or tick label. */
-const CHAR_W = 7;
-/** From a dot's centre to its number, at the largest radius. */
-const NUMBER_OFFSET = 10;
-
-/** Round ticks with as many decimals as their spacing needs, few enough not to run together. */
-function axisTicks(min: number, max: number, width: number): { at: number; text: string }[] {
-  for (let count = Math.min(10, Math.floor(width / 60)); ; count--) {
-    const at = niceTicks(min, max, Math.max(1, count));
-    const [a, b] = at;
-    const d = a === undefined || b === undefined ? undefined : decimalsOf(cleanFloat(b - a));
-    const ticks = at.map((t) => ({
-      at: t,
-      text: d === undefined ? String(cleanFloat(t)) : t.toFixed(d),
-    }));
-    const widest = Math.max(0, ...ticks.map((t) => t.text.length)) * CHAR_W + 8;
-    if (count <= 1 || widest * ticks.length <= width) return ticks;
-  }
-}
 
 function Line({
   param,
@@ -148,13 +134,8 @@ function Line({
   const [size, setSize] = useState({ w: 600, h: 240 });
   const valuesId = useId();
   const macros = useStore((s) => s.preset?.macros);
-  // Wide enough for the number beside a dot at either end.
-  let side = SIDE;
-  if (values.length <= NUMBERS_UP_TO) {
-    for (const v of values) {
-      side = Math.max(side, NUMBER_OFFSET + String(cleanFloat(v)).length * CHAR_W);
-    }
-  }
+  const squared = useStore((s) => isSquaredError(s.graph, param));
+  const side = axisSide(values);
 
   useEffect(() => {
     const el = box.current;
@@ -252,7 +233,7 @@ function Line({
               const r = Math.abs(px - x) / 2;
               return (
                 <g key={d.i} data-testid="numberline-miss" data-miss={d.value - prediction}>
-                  {misses === 'arcs' && r > 0 && (
+                  {misses === 'arcs' && squared && r > 0 && (
                     <path
                       className={layout.lanes ? styles.arc : styles.arcFaint}
                       d={`M ${Math.min(x, px)} ${y} A ${r} ${r * flat} 0 0 1 ${Math.max(x, px)} ${y} Z`}
@@ -268,33 +249,35 @@ function Line({
                 </g>
               );
             })}
-          {layout.dots.map((d) => {
-            const x = xOf(d.value);
-            // The number goes on the far side from the prediction, clear of the miss.
-            const left = px !== undefined && x <= px;
-            return (
-              <g key={d.i}>
-                <circle
-                  className={styles.dot}
-                  data-testid="numberline-dot"
-                  data-value={d.value}
-                  cx={x}
-                  cy={base - d.up}
-                  r={layout.radius}
-                />
-                {numbers && (
-                  <text
-                    className={left ? `${styles.num} ${styles.left}` : styles.num}
-                    data-testid="numberline-number"
-                    x={x + (left ? -1 : 1) * (layout.radius + 3)}
-                    y={base - d.up}
-                  >
-                    {String(cleanFloat(d.value))}
-                  </text>
-                )}
-              </g>
-            );
-          })}
+          {layout.dots.map((d) => (
+            <circle
+              key={d.i}
+              className={styles.dot}
+              data-testid="numberline-dot"
+              data-value={d.value}
+              cx={xOf(d.value)}
+              cy={base - d.up}
+              r={layout.radius}
+            />
+          ))}
+          {/* After every arc and miss, so that none runs through a number. */}
+          {numbers &&
+            layout.dots.map((d) => {
+              const x = xOf(d.value);
+              // The number goes on the far side from the prediction, clear of the miss.
+              const left = px !== undefined && x <= px;
+              return (
+                <text
+                  key={d.i}
+                  className={left ? `${styles.num} ${styles.left}` : styles.num}
+                  data-testid="numberline-number"
+                  x={x + (left ? -1 : 1) * (layout.radius + 3)}
+                  y={base - d.up}
+                >
+                  {String(cleanFloat(d.value))}
+                </text>
+              );
+            })}
           {px !== undefined && (
             <g className={inside ? undefined : styles.outside} data-testid="numberline-prediction">
               <line className={styles.pred} x1={px} x2={px} y1={10} y2={base} />
