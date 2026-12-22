@@ -3,9 +3,18 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { connect, LOCKED_MESSAGE, parseFile } from '@tinker/core';
+import { connect, LOCKED_MESSAGE, parseFile, setLoss } from '@tinker/core';
+import { beginWeightEdit } from '../src/canvas/weightEdit.js';
 import { loadEngine } from '../src/engine.js';
-import { EditButtons, Loss, ModelCanvas } from '../src/lessons/kit/index.js';
+import {
+  Dial,
+  EditButtons,
+  Loss,
+  LossCurve,
+  ModelCanvas,
+  NumberLine,
+  Swap,
+} from '../src/lessons/kit/index.js';
 import canvasModel from '../src/lessons/_canvas/model.json';
 import swapModel from '../src/lessons/_swap/model.json';
 import { closeLesson, openLesson, useLessonStore } from '../src/lessons/session.js';
@@ -37,7 +46,7 @@ beforeAll(async () => {
 }, 60000);
 
 /** A lesson's model, with `locked` in place of the file's list, and the canvas on screen. */
-async function open(model: object, locked: string[]) {
+async function open(model: object, locked: string[], parts?: React.ReactNode) {
   const parsed = parseFile({ ...model, locked });
   if (!parsed.ok) throw new Error(parsed.error);
   loadParsed(parsed.file);
@@ -50,6 +59,7 @@ async function open(model: object, locked: string[]) {
         <EditButtons />
         <ModelCanvas />
         <Loss />
+        {parts}
       </>,
     ),
   );
@@ -165,4 +175,61 @@ test('in an opened lesson Delete works on the loss side, and leaving puts the ap
   expect(s().graph).toBe(app.graph);
   expect(s().viewTab).toBe(app.viewTab);
   expect(s().bareCanvases).toBe(0);
+});
+
+test('moving the L pin starts the loss curve afresh', async () => {
+  const two = {
+    ...swapModel,
+    graph: {
+      ...swapModel.graph,
+      nodes: [...swapModel.graph.nodes, { id: 'signed', type: 'mean' }],
+      edges: [...swapModel.graph.edges, ['diff', 'signed']],
+    },
+  };
+  await open(two, [], <LossCurve param="bias" range={[15, 55]} exploredOnly />);
+  const painted = () => q('loss-curve-1d')?.getAttribute('data-painted');
+  await act(async () => {
+    const e = beginWeightEdit({ kind: 'bias', node: 'bias' });
+    e?.set(40);
+    e?.set(30, true);
+    e?.commit();
+  });
+  expect(painted()).toBe('30 40');
+  await act(async () => void s().apply(setLoss(s().graph, 'signed')));
+  expect(s().canTrain).toBe(true);
+  expect(painted()).toBe('30 30');
+});
+
+test.each([
+  ['a Dial', '[data-testid="dial-track"]'],
+  ['a NumberLine', '[data-testid="numberline-slider"]'],
+  ['a Swap radio', '[data-testid="swap"] input'],
+])('Delete with the focus on %s deletes nothing; undo still works there', async (_, css) => {
+  await open(
+    swapModel,
+    [],
+    <>
+      <Dial param="bias" min={15} max={55} />
+      <NumberLine param="bias" min={15} max={55} />
+      <Swap
+        into="loss"
+        options={[
+          { from: 'err', label: 'Squared' },
+          { from: 'abs', label: 'Absolute' },
+        ]}
+      />
+    </>,
+  );
+  await select({ kind: 'node', id: 'err' });
+  const control = host.querySelector(css) as HTMLElement;
+  expect(control).not.toBeNull();
+  const key = (init: KeyboardEventInit) =>
+    act(() => void control.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init })));
+  const before = s().graph;
+  await key({ key: 'Delete' });
+  await key({ key: 'Backspace' });
+  expect(s().graph).toBe(before);
+  act(() => void s().apply(connect(s().graph, 'abs', 'loss')));
+  await key({ key: 'z', ctrlKey: true });
+  expect(s().graph).toBe(before);
 });

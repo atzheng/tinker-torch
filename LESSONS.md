@@ -146,7 +146,7 @@ On a `ModelCanvas` a student can:
 
 - move pieces, and tap one to see it, change its settings or value, or mark it as the prediction or the loss;
 - drag from an output dot to an input to wire or rewire;
-- delete any piece or wire that no lock protects (Delete key, or the button beside a tapped one). Without the loss or target there is no loss figure until Undo or Reset (`EditButtons`).
+- delete any piece or wire no lock protects. Lock every piece from the target to the loss unless changing it is the exercise.
 
 They cannot add pieces, so put every piece they may need in `model.json`. A piece that feeds nothing is allowed: it is drawn dashed, reads "not connected" and does not affect the loss.
 
