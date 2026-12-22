@@ -92,6 +92,7 @@ export const NOT_KEPT: Record<Exclude<DataKey, (typeof KEPT)[number]>, string> =
   error: 'a passing notice',
   selection: 'cleared on entering and leaving',
   fresh: 'a 300 ms fade-in',
+  handEdits: 'a counter of hand edits; only its changes are read',
 };
 
 let held: {
