@@ -136,7 +136,7 @@ export function LossCurveView({
   const cur = param.value;
 
   // The visited interval and the range live in a ref and change once per published host (never per
-  // redraw). A new axis, a new graph or a step counter that went back (Reset) starts them afresh.
+  // redraw). A new axis (at once), a new `runKey` or a step counter that went back starts them afresh.
   const tr = useRef<Track>({
     host: null,
     key: '',
@@ -148,7 +148,7 @@ export function LossCurveView({
   });
   const t = tr.current;
   const [lo, hi] = fixed ?? [undefined, undefined];
-  if (t.host !== hostKey) {
+  if (t.host !== hostKey || t.key !== param.key) {
     if (t.key !== param.key || t.runKey !== runKey || step < t.step) {
       t.visited = null;
       t.range = null;
