@@ -8,7 +8,18 @@
   min-width: 0;
 }
 
+/* The header wraps instead of clipping (with `headWrap`). The slope's width is fixed by its basis,
+   not its text, so the number never changes where the lines break (nor the header's height). */
+div.head {
+  white-space: normal;
+  column-gap: 8px;
+}
+
 .slope {
+  flex: 1 0 11.7ch;
+  min-width: 0;
+  text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }

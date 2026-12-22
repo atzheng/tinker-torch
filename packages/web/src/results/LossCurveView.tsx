@@ -8,6 +8,7 @@ import { MARGINS, drawAxes, drawLegend } from '../plot/draw.js';
 import {
   addPiece,
   type CurveParam,
+  formatSlope,
   nextAxisRange,
   paintPieces,
   type Pieces,
@@ -304,10 +305,8 @@ export function LossCurveView({
   };
 
   const ref = usePlotCanvas(draw, [data, range, hostKey, lossName, macros]);
-  const slopeText =
-    data?.slope !== null && data?.slope !== undefined && Number.isFinite(data.slope)
-      ? `slope ${data.slope.toFixed(3)}`
-      : null;
+  // Kept (as a dash) while the slope is not finite, so a drag never changes the header's height.
+  const slopeText = data && data.slope !== null ? `slope ${formatSlope(data.slope)}` : null;
   return (
     <div
       className={styles.panel}
@@ -318,7 +317,7 @@ export function LossCurveView({
         'data-painted': data?.pieces.map((q) => q.join(' ')).join(',') ?? '',
       })}
     >
-      <div className={styles.head} data-panel-head="">
+      <div className={`${styles.head} ${styles.headWrap} ${own.head}`} data-panel-head="">
         <span className={styles.title}>{title}</span>
         {diverged ? <span data-testid="curve1d-diverged">Diverged</span> : null}
         {slopeText && (
