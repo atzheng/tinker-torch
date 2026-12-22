@@ -78,14 +78,21 @@ export function drawLegend(
   c: PlotColors,
   m: Margins,
   items: LegendItem[],
+  /** Where a row ends: an entry that would pass it starts a new row. Absent: one row. */
+  maxX = Infinity,
 ): void {
   ctx.save();
   ctx.font = fontOf(c);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   let x = m.l + 8;
-  const y = m.t + 10;
+  let y = m.t + 10;
   for (const it of items) {
+    const width = 19 + ctx.measureText(it.label).width;
+    if (x > m.l + 8 && x + width > maxX) {
+      x = m.l + 8;
+      y += 14;
+    }
     ctx.strokeStyle = it.color;
     ctx.fillStyle = it.color;
     ctx.lineWidth = 2;
@@ -109,7 +116,7 @@ export function drawLegend(
     ctx.globalAlpha = 1;
     ctx.fillStyle = c.text;
     ctx.fillText(it.label, x + 19, y);
-    x += 19 + ctx.measureText(it.label).width + 12;
+    x += width + 12;
   }
   ctx.restore();
 }

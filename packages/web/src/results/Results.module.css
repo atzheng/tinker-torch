@@ -183,9 +183,10 @@
 }
 
 /* Short panels: one compact line, and none at the 96 px minimum, where the header and the Pins row
-   already leave the plot little room. The loss panel is a size container. */
+   already leave the plot little room. The score-only panel has no plot and always shows it.
+   The loss panel is a size container. */
 @container lossPanel (max-height: 120px) {
-  .readout {
+  .lossPanel:not(.scorePanel) .readout {
     display: none;
   }
 }
@@ -201,4 +202,8 @@
 
 .lossPanel {
   container: lossPanel / size;
+}
+/* The Loss panel without its chart (`panel-score` alone). */
+.scorePanel {
+  overflow: hidden;
 }

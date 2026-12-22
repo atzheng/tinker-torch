@@ -12,6 +12,8 @@ import {
   movePanel,
   resizePair,
   type PanelId,
+  shownWeights,
+  storedWeights,
 } from '../src/results/panelLayout.js';
 
 const THREE: readonly PanelId[] = ['fit', 'loss', 'surface'];
@@ -110,4 +112,32 @@ test('panelListed and lossChartShown: panel-score shows the Loss panel without i
   expect(lossChartShown(['panel-score'])).toBe(false);
   expect(panelListed(['panel-score'], 'fit')).toBe(false);
   expect(panelListed(['panel-fit'], 'loss')).toBe(false);
+});
+
+describe('default shares by panel kind', () => {
+  // the Loss tab of lecture 1 stage 1
+  const stage: readonly PanelId[] = ['loss', 'loss-1d', 'step-log', 'examples'];
+  const share = (w: PanelWeights, id: PanelId) => w[id] / stage.reduce((s, p) => s + w[p], 0);
+
+  test('a bare score gives its room to the plot, and every default share is at least the minimum', () => {
+    const w = shownWeights(DEFAULT_WEIGHTS, false);
+    expect(share(w, 'loss')).toBeLessThan(share(w, 'step-log'));
+    expect(share(w, 'loss-1d')).toBeGreaterThan(share(w, 'step-log'));
+    for (const p of stage) expect(share(w, p)).toBeGreaterThanOrEqual(MIN_SHARE);
+  });
+  test('the loss chart keeps a plot-sized share', () => {
+    expect(shownWeights(DEFAULT_WEIGHTS, true)).toEqual(DEFAULT_WEIGHTS);
+  });
+  test('a resize of the bare score is stored apart from the chart', () => {
+    const shown = shownWeights(DEFAULT_WEIGHTS, false);
+    const next = resizePair(shown, stage, 'loss', 'loss-1d', 50, 600);
+    const stored = storedWeights(next, DEFAULT_WEIGHTS, false);
+    expect(stored.loss).toBe(DEFAULT_WEIGHTS.loss);
+    expect(stored.score).toBeGreaterThan(DEFAULT_WEIGHTS.score);
+    expect(shownWeights(stored, false).loss).toBe(next.loss);
+    expect(shownWeights(stored, false)['loss-1d']).toBe(next['loss-1d']);
+    const chart = storedWeights({ ...stored, loss: 2 }, stored, true);
+    expect(chart.score).toBe(stored.score);
+    expect(chart.loss).toBe(2);
+  });
 });

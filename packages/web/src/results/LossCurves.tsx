@@ -23,7 +23,10 @@ function ScorePanel() {
   const showReadout = useUiShown('loss-readout');
   const panelTitle = useUiLabel('panel-score', 'Loss');
   return (
-    <div className={`${styles.panel} ${styles.lossPanel}`} data-testid="loss-curves">
+    <div
+      className={`${styles.panel} ${styles.lossPanel} ${styles.scorePanel}`}
+      data-testid="loss-curves"
+    >
       <div className={styles.head} data-panel-head="">
         <span className={styles.title}>{panelTitle}</span>
       </div>

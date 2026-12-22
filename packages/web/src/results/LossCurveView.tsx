@@ -295,11 +295,17 @@ export function LossCurveView({
       niceTicks(range[0], range[1], 5),
       niceTicks(data.y.lo, data.y.hi, 4),
     );
-    drawLegend(ctx, c, m, [
-      { label: plainMixed(lossName, macros), color: c.train, kind: 'line' },
-      { label: 'now', color: c.val, kind: 'dot' },
-      ...(data.slope !== null ? [{ label: 'slope', color: c.val, kind: 'line' as const }] : []),
-    ]);
+    drawLegend(
+      ctx,
+      c,
+      m,
+      [
+        { label: plainMixed(lossName, macros), color: c.train, kind: 'line' },
+        { label: 'now', color: c.val, kind: 'dot' },
+        ...(data.slope !== null ? [{ label: 'slope', color: c.val, kind: 'line' as const }] : []),
+      ],
+      w - m.r,
+    );
     // Outside the clip: a dot at an end of the axis is drawn whole, over the frame.
     if (stable) drawDot(ctx, c, xs, ys, range, data, cur, m.t);
   };

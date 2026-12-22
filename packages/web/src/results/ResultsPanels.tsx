@@ -27,6 +27,10 @@ import {
   type Orientation,
   type PanelId,
   panelListed,
+  lossChartShown,
+  shownWeights,
+  storedWeights,
+  type PanelWeights,
 } from './panelLayout.js';
 import styles from './ResultsPanels.module.css';
 
@@ -66,9 +70,9 @@ export function ResultsPanels() {
   // Portrait: the panels sit side by side in a band under the canvas; landscape: stacked.
   const orient: Orientation = useLayoutMode() === 'portrait' ? 'row' : 'column';
   const order = useStore((s) => s.panelOrder);
-  const weights = useStore((s) => s.panelWeights);
+  const stored = useStore((s) => s.panelWeights);
   const setOrder = useStore((s) => s.setPanelOrder);
-  const setWeights = useStore((s) => s.setPanelWeights);
+  const setStored = useStore((s) => s.setPanelWeights);
   const hasParams = useStore((s) => s.host !== null && s.analysis.paramNodes.length > 0);
   const hasSurface = useStore((s) =>
     s.host ? shownSurfaceParams(s.host, s.analysis.order, s.show?.ui) !== null : false,
@@ -80,6 +84,9 @@ export function ResultsPanels() {
   const [lift, setLift] = useState<{ id: PanelId; d: number; to: number } | null>(null);
 
   const allowed = useStore((s) => s.show?.ui);
+  const chart = lossChartShown(allowed);
+  const weights = shownWeights(stored, chart);
+  const setWeights = (w: PanelWeights) => setStored(storedWeights(w, stored, chart));
   const labels = useStore((s) => s.preset?.labels);
   const tab = useViewTab();
   const split = useSplitTabs();

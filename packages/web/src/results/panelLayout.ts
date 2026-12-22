@@ -12,7 +12,8 @@ export const PANEL_IDS = [
   'class-bars',
 ] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
-export type PanelWeights = Record<PanelId, number>;
+/** One weight per panel, plus `score`: the Loss panel's weight while it shows no chart. */
+export type PanelWeights = Record<PanelId | 'score', number>;
 
 /** The tab each panel belongs to (CONTRACTS.md section 9, "Tabs"): the fit and the target histogram describe the model; the rest describe the loss. */
 export const PANEL_TAB: Record<PanelId, 'model' | 'loss'> = {
@@ -54,16 +55,39 @@ export function lossChartShown(ui: readonly string[] | undefined): boolean {
 }
 
 export const DEFAULT_ORDER: readonly PanelId[] = PANEL_IDS;
+/**
+ * Default shares by what a panel holds: a plot 1, rows or cells that scroll (step log, examples)
+ * 2/3, a single number (the Loss panel without its chart) 1/2. They never depend on the content,
+ * so nothing moves while training.
+ */
 export const DEFAULT_WEIGHTS: PanelWeights = {
   fit: 1,
   loss: 1,
   surface: 1,
   histogram: 1,
   'loss-1d': 1,
-  examples: 1,
-  'step-log': 1,
+  examples: 2 / 3,
+  'step-log': 2 / 3,
   'class-bars': 1,
+  score: 0.5,
 };
+
+/**
+ * The weights the column lays out and resizes: without a loss chart the `loss` slot reads `score`,
+ * so a resize of the chart and of the bare score are kept apart.
+ */
+export function shownWeights(stored: Readonly<PanelWeights>, chart: boolean): PanelWeights {
+  return chart ? { ...stored } : { ...stored, loss: stored.score };
+}
+
+/** The inverse of `shownWeights`: what to store after a resize of the shown weights. */
+export function storedWeights(
+  shown: Readonly<PanelWeights>,
+  stored: Readonly<PanelWeights>,
+  chart: boolean,
+): PanelWeights {
+  return chart ? { ...shown } : { ...shown, loss: stored.loss, score: shown.loss };
+}
 
 /** A panel never shrinks below this share of the visible panels' total weight. */
 export const MIN_SHARE = 0.15;
