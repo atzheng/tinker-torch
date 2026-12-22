@@ -138,6 +138,7 @@ Import only `react`, files in your own folder, and `../kit/index.js` (lint enfor
 | `Examples` | one cell per training row: its loss, or for log loss the probability of what happened. **Never the target value**; `NumberLine` shows those |
 | `ModelCanvas` | the model drawn as a graph (see below); give it room |
 | `Swap` | radio buttons that choose which piece feeds an input, such as squared or absolute error: `into`, `options` of `{ from, label }`, `title`. Every `from` piece is in the model; only the chosen one is wired to `into`. Lock `into` and every `from` piece, or a student with a `ModelCanvas` can rewire one and break the control (Swap ignores locks) |
+| `EditButtons` | Undo, Redo and Reset buttons for touch screens; Reset puts the model and start values back as the lesson opened, and can be undone. `undo`, `redo`, `reset`: `false` leaves one out |
 | `useParam(id)` | `{ value, set, problem }` for one parameter |
 | `useLoss()` | the mean training loss, or `undefined` |
 
