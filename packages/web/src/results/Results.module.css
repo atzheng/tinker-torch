@@ -160,7 +160,7 @@
 .readoutTrain {
   /* A number is never cut: it shrinks with a narrow panel (9.313e-10 fits 160 px) and, beside its
      label, moves to its own line. */
-  font-size: min(30px, 14cqw);
+  font-size: min(30px, 16cqw);
   font-weight: 600;
   color: var(--series-train);
   white-space: nowrap;
