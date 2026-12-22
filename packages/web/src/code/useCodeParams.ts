@@ -9,8 +9,8 @@ export const CODE_PARAMS_MS = 500;
 /**
  * The parameters the Code tab writes into the script: the train slice's `host` (trained or hand-set),
  * else the step-0 weights. Unlike `useWeights` it does not follow `host` frame by frame: while running
- * it takes the latest `host` at most every `CODE_PARAMS_MS`; on pause, step, reset, hand edit or graph
- * edit (anything that is not a running frame) it takes it at once. `torchScript` ignores values whose
+ * it takes the latest `host` at most every `CODE_PARAMS_MS`; on pause, step, reset, hand edit
+ * (`handEdits`) or graph edit (anything that is not a running frame) it takes it at once. `torchScript` ignores values whose
  * sizes do not fit the graph, so a stale snapshot never gives a wrong script.
  */
 export function useCodeParams(analysis: Analysis): HostParams | undefined {
@@ -36,7 +36,12 @@ export function useCodeParams(analysis: Analysis): HostParams | undefined {
       if (s.host === prev.host && s.graph === prev.graph && s.running === prev.running) return;
       const wait = CODE_PARAMS_MS - (Date.now() - last);
       const frame =
-        s.running && prev.running && s.graph === prev.graph && s.host !== prev.host && wait > 0;
+        s.running &&
+        prev.running &&
+        s.graph === prev.graph &&
+        s.host !== prev.host &&
+        s.handEdits === prev.handEdits &&
+        wait > 0;
       if (!frame) take();
       else if (timer === undefined) timer = setTimeout(take, wait);
     });
