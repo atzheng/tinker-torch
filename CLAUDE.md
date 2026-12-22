@@ -172,6 +172,7 @@ Read `SPEC.md` (what the tool does) and `CONTRACTS.md` (exact interfaces). In sh
 
 ## Conventions & Patterns
 
+- To write a lesson (a React view under `packages/web/src/lessons/`), read [LESSONS.md](LESSONS.md).
 - TypeScript strict. No `any` without a comment saying why.
 - Pure logic (analysis, edits, layout, data, statistics) lives in `packages/core` with unit tests, separate from React components.
 - jax-js ownership rules: every engine function documents which arguments it consumes. Use `.ref` for each reuse. No jax array is stored outside `packages/engine`. Engine beads run the leak test.
