@@ -3,7 +3,9 @@ import styles from './kit.module.css';
 
 /**
  * The model drawn as a graph, for lessons that show it: the whole graph, without the app's canvas
- * buttons. Pieces the model file locks cannot be changed. Fills its cell, so give it room.
+ * buttons. Pieces the model file locks keep their settings and incoming wires (they can still be
+ * moved and wired from). Delete works only on the prediction and what feeds it. Fills its cell, so
+ * give it room.
  *
  * @example <Split sizes={[2, 1]}><ModelCanvas /><Loss /></Split>
  */
