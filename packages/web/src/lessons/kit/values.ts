@@ -57,25 +57,4 @@ export function showValue(v: number, step: number): string {
     : String(Number(v.toPrecision(4)));
 }
 
-/**
- * Log loss at a prediction of exactly 0 or 1 is `0 * log 0` for the examples it got right, which
- * the engine returns as NaN. Their loss is 0. (The examples it got wrong are already Infinity.)
- * `predictions` holds one value per example, or a single value for a model with no inputs.
- */
-export function zeroWhereRight(
-  losses: Float32Array,
-  y: ArrayLike<number>,
-  predictions: ArrayLike<number>,
-): Float32Array {
-  return losses.map((l, i) => {
-    const p = predictions[predictions.length === 1 ? 0 : i];
-    return Number.isNaN(l) && (p === 0 || p === 1) && y[i] === p ? 0 : l;
-  });
-}
-
-/** The mean of the losses: Infinity when any is, NaN when any is NaN. */
-export function meanLoss(losses: Float32Array): number {
-  let sum = 0;
-  for (const l of losses) sum += l;
-  return losses.length === 0 ? Number.NaN : sum / losses.length;
-}
+export { meanLoss, zeroWhereRight } from '@tinker/core';

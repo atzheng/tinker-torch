@@ -16,11 +16,8 @@ export function ExampleStrip() {
   return <ExampleStripView {...useExampleData()} title="Examples" format={formatCell} />;
 }
 
-/**
- * The data of the strip. `fix` may repair the per-example losses before they become cells (the
- * lesson kit does, at probabilities of exactly 0 and 1).
- */
-export function useExampleData(fix?: (losses: Float32Array) => Float32Array) {
+/** The data of the strip. */
+export function useExampleData() {
   const host = useStore((s) => s.host);
   const graph = useStore((s) => s.graph);
   const analysis = useStore((s) => s.analysis);
@@ -32,9 +29,8 @@ export function useExampleData(fix?: (losses: Float32Array) => Float32Array) {
 
   const data = useMemo(() => {
     const src = exampleSource(graph, analysis);
-    const raw = src ? exampleLosses('train') : null;
-    if (!src || !raw) return null;
-    const losses = fix ? fix(raw) : raw;
+    const losses = src ? exampleLosses('train') : null;
+    if (!src || !losses) return null;
     const mode = src.type === 'log_loss' || src.type === 'cross_entropy' ? 'prob' : 'loss';
     const sc = scale.current;
     if (sc.graph !== graph || sc.dataset !== dataset || step < sc.step) sc.max = 0;

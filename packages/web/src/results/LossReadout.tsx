@@ -4,7 +4,7 @@ import { useStore } from '../state/store.js';
 import { isMiniBatch } from '../state/trainSlice.js';
 import { useShallow } from 'zustand/react/shallow';
 import { currentLossMode, shownLossModes } from '../state/lossMode.js';
-import { lossReadout } from './readoutModel.js';
+import { EM_DASH, lossReadout } from './readoutModel.js';
 import { LossReadoutView } from './LossReadoutView.js';
 import styles from './Results.module.css';
 
@@ -53,11 +53,13 @@ export function LossReadout() {
   const title = useUiLabel('loss-readout', '');
   const diverged = useStore((s) => s.diverged);
   const probIssue = useStore((s) => s.probIssue);
+  // At a probability of exactly 0 or 1 there is still a score to show (Step alone is refused).
+  const offRange = useStore((s) => s.probOffRange);
   return (
     <LossReadoutView
       title={title}
       diverged={diverged}
-      probIssue={probIssue}
+      probIssue={offRange || train === EM_DASH ? probIssue : null}
       train={train}
       val={showVal ? val : null}
       modes={

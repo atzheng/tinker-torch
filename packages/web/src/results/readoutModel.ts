@@ -4,8 +4,12 @@ import type { HistoryPoint, TrainSlice } from '../state/trainSlice.js';
 
 export const EM_DASH = '—';
 
-/** 4 significant figures; exponent form below 1e-3 or from 1e4 (3.142e-5). Non-finite: an em dash. */
+/**
+ * 4 significant figures; exponent form below 1e-3 or from 1e4 (3.142e-5). Infinity (a probability of
+ * 0 for what happened) is "∞"; no value or NaN is an em dash.
+ */
 export function formatLoss(x: number | null | undefined): string {
+  if (x === Infinity) return '∞';
   if (x === null || x === undefined || !Number.isFinite(x)) return EM_DASH;
   if (x === 0) return '0';
   const a = Math.abs(x);

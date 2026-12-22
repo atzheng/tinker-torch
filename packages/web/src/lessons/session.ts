@@ -77,6 +77,7 @@ export const NOT_KEPT: Record<Exclude<DataKey, (typeof KEPT)[number]>, string> =
   trainIssue: 'computed again from the graph',
   canTrain: 'computed again from the graph',
   probIssue: 'computed again from the graph and weights',
+  probOffRange: 'computed again from the graph and weights',
   liveLoss: 'computed again from the graph and weights',
   exampleStats: 'computed again from the graph and weights',
   host: 'published from the weights of the run, which saveRun keeps',

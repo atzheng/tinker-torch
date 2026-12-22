@@ -1,7 +1,6 @@
 import { ExampleStripView, useExampleData } from '../../results/ExampleStrip.js';
 import { formatCell } from '../../results/exampleStripModel.js';
 import { TexText } from '../../tex/Tex.js';
-import { useBoundaryFix } from './hooks.js';
 import styles from './kit.module.css';
 
 /**
@@ -25,8 +24,7 @@ const format = (v: number): string =>
  * @example <Examples title="Deliveries" />
  */
 export function Examples({ title = 'Examples' }: ExamplesProps) {
-  const fix = useBoundaryFix();
-  const data = useExampleData(fix);
+  const data = useExampleData();
   return (
     <div className={styles.fill}>
       <ExampleStripView
