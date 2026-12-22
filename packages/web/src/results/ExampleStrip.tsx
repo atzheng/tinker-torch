@@ -82,6 +82,8 @@ export function ExampleStripView({
   const cur = data && active !== null ? data.cells[active] : undefined;
   const size = numbers ? '34px' : '9px';
   const marked = classNames && data?.cells.some((c) => c.cls >= 0) ? classNames : null;
+  // The kit's numbered cells widen (to at most 64 px) to use the room a lesson gives them.
+  const wide = classNames !== undefined && numbers;
   const classOf = (cls: number): string => (marked && cls >= 0 ? (marked[cls] ?? '') : '');
   return (
     <div className={styles.panel} data-testid="example-strip">
@@ -116,12 +118,13 @@ export function ExampleStripView({
       ) : (
         <div className={own.body}>
           <div
-            className={own.grid}
+            className={wide ? `${own.grid} ${own.wide}` : own.grid}
             data-testid="example-grid"
             style={
               {
                 '--cell': size,
                 '--cell-h': marked && numbers ? '46px' : size,
+                maxWidth: wide ? `${n * 64}px` : undefined,
               } as CSSProperties
             }
             onPointerLeave={(e) => {
