@@ -144,8 +144,9 @@ function Callout(props: {
  * The canvas region: the layer view drawn to fit, issue callouts, and the inspector beside the
  * selected piece. Selection lives in the view slice (`selection`); tapping the background clears it.
  * `viewSlice.grain` picks the drawing: the layer view or the neuron view (tinker-ran.1).
+ * `bare` (lesson kit) draws the whole graph without the canvas buttons, equations or hints.
  */
-export function Canvas() {
+export function Canvas({ bare = false }: { bare?: boolean } = {}) {
   const ref = useRef<HTMLDivElement>(null);
   const view = useElementSize(ref);
   // `fullGraph` is the one graph every edit is computed from; `graph` is what this tab draws (its
@@ -153,8 +154,10 @@ export function Canvas() {
   const fullGraph = useStore((s) => s.graph);
   const select = useStore((s) => s.select);
   const analysis = useAnalysis();
-  const tab = useViewTab();
-  const split = useSplitTabs();
+  const viewTab = useViewTab();
+  const splitTabs = useSplitTabs();
+  const tab = bare ? 'full' : viewTab;
+  const split = !bare && splitTabs;
   const setViewTab = useStore((s) => s.setViewTab);
   const pinRoles = usePinRoles();
   const { graph, ghosts } = useMemo(
@@ -163,11 +166,11 @@ export function Canvas() {
   );
   const whole = !split || tab === 'full';
   const partition = useMemo(() => partitionNodes(fullGraph, analysis), [fullGraph, analysis]);
-  const showGrain = useUiShown('grain-toggle') && (tab === 'model' || whole);
-  const showFit = useUiShown('fit-view');
-  const showTidy = useUiShown('tidy-layout');
-  const showResetView = useUiShown('reset-view');
-  const showEquations = useUiShown('equation-strip');
+  const showGrain = useUiShown('grain-toggle') && !bare && (tab === 'model' || whole);
+  const showFit = useUiShown('fit-view') && !bare;
+  const showTidy = useUiShown('tidy-layout') && !bare;
+  const showResetView = useUiShown('reset-view') && !bare;
+  const showEquations = useUiShown('equation-strip') && !bare;
   const lblGrain = useUiLabel('grain-toggle', 'Neurons');
   const lblFit = useUiLabel('fit-view', 'Fit');
   const lblTidy = useUiLabel('tidy-layout', 'Tidy');
@@ -656,7 +659,7 @@ export function Canvas() {
           {lblTidy}
         </button>
       )}
-      {!isNeuron && (tab === 'model' || whole) && (
+      {!bare && !isNeuron && (tab === 'model' || whole) && (
         <ScalarBar
           graph={fullGraph}
           analysis={analysis}
@@ -804,7 +807,8 @@ export function Canvas() {
           {HINTS.empty}
         </div>
       ) : (
-        !edited && (
+        !edited &&
+        !bare && (
           <div className="tk-hints" data-testid="canvas-hints">
             <p>{HINTS.insert}</p>
             {!isNeuron && <p>{HINTS.connect}</p>}

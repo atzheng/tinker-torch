@@ -5,6 +5,7 @@ import { isMiniBatch } from '../state/trainSlice.js';
 import { useShallow } from 'zustand/react/shallow';
 import { currentLossMode, shownLossModes } from '../state/lossMode.js';
 import { lossReadout } from './readoutModel.js';
+import { LossReadoutView } from './LossReadoutView.js';
 import styles from './Results.module.css';
 
 /** Large current train loss with the validation loss beside it, above the loss plot. */
@@ -53,52 +54,21 @@ export function LossReadout() {
   const diverged = useStore((s) => s.diverged);
   const probIssue = useStore((s) => s.probIssue);
   return (
-    <div
-      className={styles.readout}
-      data-testid="loss-readout"
-      role={title ? 'group' : undefined}
-      aria-label={title || undefined}
-    >
-      {title && (
-        <span className={styles.readoutLabel} data-testid="loss-readout-title">
-          {title}
-        </span>
-      )}
-      {modes.length > 1 && (
-        <span className={styles.readoutModes} role="group" aria-label="Score">
-          {modes.map((m) => (
-            <ModeButton key={m} m={m} />
-          ))}
-        </span>
-      )}
-      <span className={styles.readoutGroup}>
-        <span className={styles.readoutLabel}>train</span>
-        {diverged ? (
-          <span className={`${styles.readoutDiverged} tk-issue`} data-testid="loss-readout-train">
-            diverged
+    <LossReadoutView
+      title={title}
+      diverged={diverged}
+      probIssue={probIssue}
+      train={train}
+      val={showVal ? val : null}
+      modes={
+        modes.length > 1 && (
+          <span className={styles.readoutModes} role="group" aria-label="Score">
+            {modes.map((m) => (
+              <ModeButton key={m} m={m} />
+            ))}
           </span>
-        ) : probIssue ? (
-          <span
-            className={`${styles.readoutProb} tk-issue`}
-            role="status"
-            data-testid="loss-readout-prob"
-          >
-            {probIssue}
-          </span>
-        ) : (
-          <span className={styles.readoutTrain} data-testid="loss-readout-train">
-            {train}
-          </span>
-        )}
-      </span>
-      {showVal && (
-        <span className={styles.readoutGroup}>
-          <span className={styles.readoutLabel}>val</span>
-          <span className={styles.readoutVal} data-testid="loss-readout-val">
-            {val}
-          </span>
-        </span>
-      )}
-    </div>
+        )
+      }
+    />
   );
 }

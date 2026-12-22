@@ -166,3 +166,48 @@ export function tangent(
     y2: y0 + slope * halfWidth,
   };
 }
+
+/**
+ * Vertical range from a curve over the whole axis, whatever the current value: a lesson's plot
+ * keeps still while its dial moves. A steep tail is cut at four times the median height above the
+ * minimum, so the dip stays visible.
+ */
+export function stableYRange(curve: Float32Array): YRange {
+  const v = Array.from(curve)
+    .filter((x) => Number.isFinite(x))
+    .sort((p, q) => p - q);
+  if (v.length === 0) return { lo: 0, hi: 1 };
+  const min = v[0] as number;
+  const max = v[v.length - 1] as number;
+  const mid = v[Math.floor(v.length / 2)] as number;
+  const hi = Math.max(
+    Math.min(max, min + 4 * Math.max(mid - min, 1e-6)),
+    min + 0.05 * Math.max(1, Math.abs(min)),
+  );
+  const pad = 0.05 * (hi - min);
+  return { lo: min - pad, hi: hi + pad };
+}
+
+/**
+ * The visited part of a swept curve: the grid points strictly inside `[from, to]` with the two ends
+ * (whose losses are `ends`) added. Empty while a single value has been visited.
+ */
+export function paintedPart(
+  grid: Float32Array,
+  curve: Float32Array,
+  [from, to]: [number, number],
+  ends: [number | undefined, number | undefined],
+): { values: Float32Array; curve: Float32Array } {
+  if (!(to > from)) return { values: new Float32Array(0), curve: new Float32Array(0) };
+  const values = [from];
+  const ys = [ends[0] ?? Number.NaN];
+  grid.forEach((x, i) => {
+    if (x > from && x < to) {
+      values.push(x);
+      ys.push(curve[i] ?? Number.NaN);
+    }
+  });
+  values.push(to);
+  ys.push(ends[1] ?? Number.NaN);
+  return { values: Float32Array.from(values), curve: Float32Array.from(ys) };
+}

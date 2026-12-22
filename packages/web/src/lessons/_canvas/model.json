@@ -1,0 +1,32 @@
+{
+  "kind": "tinker",
+  "version": 2,
+  "title": "Canvas lesson",
+  "locked": ["bias", "y", "err", "loss"],
+  "graph": {
+    "version": 2,
+    "nodes": [
+      { "id": "bias", "type": "bias" },
+      { "id": "y", "type": "target" },
+      { "id": "err", "type": "log_loss" },
+      { "id": "loss", "type": "mean" }
+    ],
+    "edges": [
+      ["bias", "err.pred"],
+      ["y", "err.target"],
+      ["err", "loss"]
+    ],
+    "predictions": ["bias"],
+    "loss": "loss",
+    "data": {
+      "set": "delivery_late",
+      "n": 10,
+      "noise": 0.3,
+      "val": 0,
+      "seed": 239,
+      "standardize": false
+    },
+    "train": { "optimizer": "sgd", "lr": 0.15, "batch": "full", "seed": 11 }
+  },
+  "params": { "bias": 0.5 }
+}

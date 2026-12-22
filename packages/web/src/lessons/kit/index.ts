@@ -4,3 +4,9 @@
  */
 export { defineLesson, type LessonAnswer, type LessonDefinition } from './defineLesson.js';
 export { Split, Stack, type LayoutProps } from './Layout.js';
+export { Dial, type DialProps } from './Dial.js';
+export { Loss, type LossProps } from './Loss.js';
+export { LossCurve, type LossCurveProps } from './LossCurve.js';
+export { Examples, type ExamplesProps } from './Examples.js';
+export { ModelCanvas } from './ModelCanvas.js';
+export { useLoss, useParam } from './hooks.js';

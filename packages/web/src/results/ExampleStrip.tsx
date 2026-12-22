@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { exampleSource } from '@tinker/core';
 import { useStore } from '../state/store.js';
 import { formatCell, maxFinite, NUMBERS_MAX, stripCells } from './exampleStripModel.js';
@@ -13,21 +13,28 @@ import own from './ExampleStrip.module.css';
  * cell shows in the header on hover or tap. Recomputed once per published host.
  */
 export function ExampleStrip() {
+  return <ExampleStripView {...useExampleData()} title="Examples" format={formatCell} />;
+}
+
+/**
+ * The data of the strip. `fix` may repair the per-example losses before they become cells (the
+ * lesson kit does, at probabilities of exactly 0 and 1).
+ */
+export function useExampleData(fix?: (losses: Float32Array) => Float32Array) {
   const host = useStore((s) => s.host);
   const graph = useStore((s) => s.graph);
   const analysis = useStore((s) => s.analysis);
   const dataset = useStore((s) => s.dataset);
   const exampleLosses = useStore((s) => s.exampleLosses);
   const step = useStore((s) => s.step);
-  const [active, setActive] = useState<number | null>(null);
   // The loss that gets the darkest shade only grows, until the graph, the data or the run changes.
   const scale = useRef({ graph: graph as object, dataset: dataset as object, step, max: 0 });
-  useEffect(() => setActive(null), [graph, dataset]);
 
   const data = useMemo(() => {
     const src = exampleSource(graph, analysis);
-    const losses = src ? exampleLosses('train') : null;
-    if (!src || !losses) return null;
+    const raw = src ? exampleLosses('train') : null;
+    if (!src || !raw) return null;
+    const losses = fix ? fix(raw) : raw;
     const mode = src.type === 'log_loss' || src.type === 'cross_entropy' ? 'prob' : 'loss';
     const sc = scale.current;
     if (sc.graph !== graph || sc.dataset !== dataset || step < sc.step) sc.max = 0;
@@ -46,6 +53,20 @@ export function ExampleStrip() {
     // `host` stands for every change of the parameters
   }, [host, graph, analysis, dataset, exampleLosses, step]);
 
+  return { data, graph, dataset };
+}
+
+/** The drawing of the strip from its props: the app's panel and the lesson kit's `Examples`. */
+export function ExampleStripView({
+  data,
+  graph,
+  dataset,
+  title,
+  format,
+}: ReturnType<typeof useExampleData> & { title: ReactNode; format: (v: number) => string }) {
+  const [active, setActive] = useState<number | null>(null);
+  useEffect(() => setActive(null), [graph, dataset]);
+
   const n = data?.cells.length ?? 0;
   const numbers = n <= NUMBERS_MAX;
   const cur = data && active !== null ? data.cells[active] : undefined;
@@ -53,7 +74,7 @@ export function ExampleStrip() {
   return (
     <div className={styles.panel} data-testid="example-strip">
       <div className={styles.head} data-panel-head="">
-        <span className={styles.title}>Examples</span>
+        <span className={styles.title}>{title}</span>
         {data && (
           <span className={own.legend}>
             {data.mode === 'prob' ? 'p of what happened' : 'loss per example'}
@@ -61,7 +82,7 @@ export function ExampleStrip() {
         )}
         {cur && active !== null && (
           <span className={own.read} data-testid="example-read">
-            #{active + 1} {formatCell(cur.value)}
+            #{active + 1} {format(cur.value)}
           </span>
         )}
       </div>
@@ -94,7 +115,7 @@ export function ExampleStrip() {
                   data-testid="example-cell"
                   data-i={i}
                   data-value={c.value}
-                  title={formatCell(c.value)}
+                  title={format(c.value)}
                   onPointerEnter={() => setActive(i)}
                   onPointerDown={(e) => {
                     (e.target as Element).releasePointerCapture?.(e.pointerId); // touch captures
@@ -109,7 +130,7 @@ export function ExampleStrip() {
                         : { height: '100%', background: color, opacity: 0.1 + 0.8 * c.frac }
                     }
                   />
-                  {numbers && <span className={own.num}>{formatCell(c.value)}</span>}
+                  {numbers && <span className={own.num}>{format(c.value)}</span>}
                 </div>
               );
             })}

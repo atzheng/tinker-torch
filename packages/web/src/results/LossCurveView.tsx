@@ -1,0 +1,293 @@
+import { useMemo, useRef, type ReactNode } from 'react';
+import { linearScale, niceTicks, type Scale } from '../plot/axes.js';
+import { usePlotCanvas, type DrawFn } from '../plot/canvas.js';
+import type { PlotColors } from '../plot/color.js';
+import { AxisLabels } from '../plot/AxisLabels.js';
+import { MARGINS, drawAxes, drawLegend } from '../plot/draw.js';
+import {
+  type CurveParam,
+  nextAxisRange,
+  paintedPart,
+  stableYRange,
+  sweepValues,
+  tangent,
+  visit,
+  yRange,
+  type Visited,
+} from '../plot/lossCurve1d.js';
+import { useStore } from '../state/store.js';
+import { plainMixed } from '../state/nodeNames.js';
+import styles from './Results.module.css';
+import own from './LossCurve1D.module.css';
+
+type Track = {
+  host: object | null;
+  key: string;
+  runKey: unknown;
+  step: number;
+  visited: Visited | null;
+  range: [number, number] | null;
+};
+
+type Data = { now: number; slope: number | null; y: { lo: number; hi: number } };
+
+function drawTangent(
+  ctx: CanvasRenderingContext2D,
+  c: PlotColors,
+  xs: Scale,
+  ys: Scale,
+  range: [number, number],
+  data: Data,
+  cur: number,
+): void {
+  if (data.slope === null) return;
+  const seg = tangent(cur, data.now, data.slope, (range[1] - range[0]) / 5);
+  if (!seg) return;
+  ctx.strokeStyle = c.val;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(xs.px(seg.x1), ys.px(seg.y1));
+  ctx.lineTo(xs.px(seg.x2), ys.px(seg.y2));
+  ctx.stroke();
+}
+
+function drawCircle(
+  ctx: CanvasRenderingContext2D,
+  c: PlotColors,
+  x: number,
+  y: number,
+  filled: boolean,
+): void {
+  ctx.fillStyle = filled ? c.val : c.bg;
+  ctx.strokeStyle = filled ? c.bg : c.val;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+
+/**
+ * The dot of a stable plot, which stays inside it: a value off the axis sits at the nearer edge,
+ * and a loss above the axis (or infinite) is an open circle at the top.
+ */
+function drawDot(
+  ctx: CanvasRenderingContext2D,
+  c: PlotColors,
+  xs: Scale,
+  ys: Scale,
+  range: [number, number],
+  data: Data,
+  cur: number,
+  top: number,
+): void {
+  if (!Number.isFinite(cur)) return;
+  const inside = cur >= range[0] && cur <= range[1];
+  const x = xs.px(Math.min(range[1], Math.max(range[0], cur)));
+  const onScale = Number.isFinite(data.now) && data.now <= data.y.hi;
+  if (inside && onScale) drawTangent(ctx, c, xs, ys, range, data, cur);
+  drawCircle(ctx, c, x, onScale ? ys.px(data.now) : top + 6, inside && onScale);
+}
+
+/** The drawing of the 1-D loss curve from its props: the app's panel and the kit's `LossCurve`. */
+export function LossCurveView({
+  param,
+  hostKey,
+  runKey,
+  title,
+  lossName,
+  xLabel,
+  explored,
+  tangent: tan,
+  range: fixed,
+  stable = false,
+  controls,
+}: {
+  param: CurveParam;
+  /** The published parameters: a new one means the curve is read again. */
+  hostKey: object;
+  /** The visited values start afresh when this changes (or the parameter, or on a Reset). */
+  runKey: unknown;
+  title: ReactNode;
+  lossName: string;
+  /** Text with `$...$` for the x axis. */
+  xLabel: string;
+  explored: boolean;
+  tangent: boolean;
+  /** A fixed axis; absent, the axis follows the values visited. */
+  range?: [number, number] | undefined;
+  /** A vertical axis that does not follow the dot (lessons); the dot then stays inside the plot. */
+  stable?: boolean;
+  controls?: ReactNode;
+}) {
+  const graph = useStore((s) => s.graph);
+  const dataset = useStore((s) => s.dataset);
+  const step = useStore((s) => s.step);
+  const canTrain = useStore((s) => s.canTrain);
+  const diverged = useStore((s) => s.diverged);
+  const lossCurve = useStore((s) => s.lossCurve);
+  const lossSlope = useStore((s) => s.lossSlope);
+  const macros = useStore((s) => s.preset?.macros);
+  const cur = param.value;
+
+  // The visited interval and the range live in a ref and change once per published host (never per
+  // redraw). A new axis, a new graph or a step counter that went back (Reset) starts them afresh.
+  const tr = useRef<Track>({
+    host: null,
+    key: '',
+    runKey: null,
+    step: 0,
+    visited: null,
+    range: null,
+  });
+  const t = tr.current;
+  const [lo, hi] = fixed ?? [undefined, undefined];
+  if (t.host !== hostKey) {
+    if (t.key !== param.key || t.runKey !== runKey || step < t.step) {
+      t.visited = null;
+      t.range = null;
+    }
+    t.host = hostKey;
+    t.key = param.key;
+    t.runKey = runKey;
+    t.step = step;
+    t.visited = visit(t.visited, cur);
+    if (t.visited) t.range = nextAxisRange(t.range, t.visited, cur);
+  }
+  const { visited } = t;
+  const range = useMemo<[number, number] | null>(
+    () => (lo !== undefined && hi !== undefined ? [lo, hi] : t.range),
+    [lo, hi, t.range],
+  );
+
+  // Evaluated once per published host (at most once per frame while running), not per redraw.
+  const data = useMemo(() => {
+    if (!canTrain || !range || !visited) return null;
+    if (stable) {
+      // The whole range and the visited ends, always the same number of values (one trace).
+      const grid = sweepValues(range, visited, false);
+      const from = Math.min(range[1], Math.max(range[0], visited.min));
+      const to = Math.max(range[0], Math.min(range[1], visited.max));
+      const all = new Float32Array(grid.length + 3);
+      all.set(grid);
+      all.set([from, to, cur], grid.length);
+      const out = lossCurve(param.axis, all);
+      if (!out) return null;
+      const full = out.subarray(0, grid.length);
+      const now = out[grid.length + 2] ?? Number.NaN;
+      const slope = tan ? lossSlope(param.axis) : null;
+      const painted = explored
+        ? paintedPart(grid, full, [from, to], [out[grid.length], out[grid.length + 1]])
+        : { values: grid, curve: full };
+      return { ...painted, now, slope, y: stableYRange(full) };
+    }
+    const values = sweepValues(range, visited, explored);
+    const all = new Float32Array(values.length + 1);
+    all.set(values);
+    all[values.length] = cur; // the last entry is the loss at the dot
+    const out = lossCurve(param.axis, all);
+    if (!out) return null;
+    const now = out[values.length] ?? Number.NaN;
+    const curve = out.subarray(0, values.length);
+    const slope = tan ? lossSlope(param.axis) : null;
+    return { values, curve, now, slope, y: yRange(curve, now) };
+    // `hostKey` stands for every change of the parameters; range and visited follow it
+  }, [
+    hostKey,
+    param.key,
+    explored,
+    tan,
+    canTrain,
+    dataset,
+    graph,
+    lossCurve,
+    lossSlope,
+    stable,
+    lo,
+    hi,
+  ]);
+
+  const draw: DrawFn = (ctx, w, h, c) => {
+    if (!range || !data) return;
+    const m = MARGINS;
+    const xs = linearScale(range[0], range[1], m.l, w - m.r);
+    const ys = linearScale(data.y.lo, data.y.hi, h - m.b, m.t);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(m.l, m.t, w - m.l - m.r, h - m.t - m.b);
+    ctx.clip();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = c.train;
+    ctx.beginPath();
+    let pen = false;
+    data.values.forEach((v, i) => {
+      const y = data.curve[i] ?? Number.NaN;
+      if (!Number.isFinite(y)) {
+        pen = false;
+        return;
+      }
+      if (pen) ctx.lineTo(xs.px(v), ys.px(y));
+      else ctx.moveTo(xs.px(v), ys.px(y));
+      pen = true;
+    });
+    ctx.stroke();
+    if (!stable && Number.isFinite(data.now)) {
+      drawTangent(ctx, c, xs, ys, range, data, cur);
+      drawCircle(ctx, c, xs.px(cur), ys.px(data.now), true);
+    }
+    ctx.restore();
+    drawAxes(
+      ctx,
+      c,
+      w,
+      h,
+      m,
+      xs,
+      ys,
+      niceTicks(range[0], range[1], 5),
+      niceTicks(data.y.lo, data.y.hi, 4),
+    );
+    drawLegend(ctx, c, m, [
+      { label: plainMixed(lossName, macros), color: c.train, kind: 'line' },
+      { label: 'now', color: c.val, kind: 'dot' },
+      ...(data.slope !== null ? [{ label: 'slope', color: c.val, kind: 'line' as const }] : []),
+    ]);
+    // Outside the clip: a dot at an end of the axis is drawn whole, over the frame.
+    if (stable) drawDot(ctx, c, xs, ys, range, data, cur, m.t);
+  };
+
+  const ref = usePlotCanvas(draw, [data, range, hostKey, lossName, macros]);
+  const slopeText =
+    data?.slope !== null && data?.slope !== undefined && Number.isFinite(data.slope)
+      ? `slope ${data.slope.toFixed(3)}`
+      : null;
+  return (
+    <div
+      className={styles.panel}
+      data-testid="loss-curve-1d"
+      {...(stable && {
+        'data-x': range?.join(' '),
+        'data-y': data ? `${data.y.lo} ${data.y.hi}` : undefined,
+        'data-painted': data?.values.length
+          ? `${data.values[0]} ${data.values[data.values.length - 1]}`
+          : '',
+      })}
+    >
+      <div className={styles.head} data-panel-head="">
+        <span className={styles.title}>{title}</span>
+        {diverged ? <span data-testid="curve1d-diverged">Diverged</span> : null}
+        {slopeText && (
+          <span className={own.slope} data-testid="curve1d-slope">
+            {slopeText}
+          </span>
+        )}
+      </div>
+      {controls}
+      <div className={styles.plot}>
+        <canvas ref={ref} aria-label="Loss against one parameter" />
+        <AxisLabels x={xLabel} y={lossName} />
+      </div>
+    </div>
+  );
+}

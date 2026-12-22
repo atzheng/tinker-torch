@@ -23,3 +23,12 @@
   min-height: 32px;
   color: var(--accent);
 }
+.engine {
+  flex: none;
+  margin: 0 0 var(--sp-2);
+  text-align: center;
+  color: var(--text-muted);
+}
+.engine[data-failed='true'] {
+  color: var(--issue-fg);
+}
