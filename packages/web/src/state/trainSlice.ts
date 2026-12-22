@@ -132,6 +132,11 @@ export type TrainSlice = {
   /** Immutable snapshot of the current parameters, published at most once per frame. */
   host: HostParams | null;
   /**
+   * Counts `writeParams` calls, in the same store update as their `host`: what tells a hand edit
+   * (or its undo) during a run apart from a training frame.
+   */
+  handEdits: number;
+  /**
    * The exact parameters right now, read from the engine (`host` is at most one frame old while a
    * run is going). Null when there is no TrainState.
    */
@@ -708,6 +713,7 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
     exampleLosses: exampleLossesOf,
     speed: DEFAULT_SPEED,
     host: null,
+    handEdits: 0,
     currentHost: () => {
       const { engine, state } = rt;
       return engine && state ? engine.toHost(state.params) : null;
@@ -864,7 +870,8 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
         return false; // the engine leaves the params valid when it throws
       }
       rt.stepLog = []; // the rows no longer follow from the weights
-      publish({ probIssue: probSentence() }); // a hand edit can take a probability out of (0, 1) and back
+      // a hand edit can take a probability out of (0, 1) and back
+      publish({ probIssue: probSentence(), handEdits: get().handEdits + 1 });
       return true;
     },
     setSpeed: (n) => set({ speed: Math.max(1, Math.round(n)) }),
