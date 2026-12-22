@@ -22,6 +22,10 @@ function reachedText(v: number): string {
   return `reached ${show(v)}`;
 }
 
+/** Is some probability outside [0, 1] (or not a number)? Exactly 0 and 1 still have a loss. */
+export const probabilityOffRange = (ranges: readonly ProbRange[]): boolean =>
+  ranges.some((r) => !(r.min >= 0 && r.max <= 1));
+
 /**
  * The plain sentence for the first probability loss whose prediction left (0, 1), or null when
  * every range is inside (0, 1).

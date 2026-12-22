@@ -33,7 +33,7 @@ export function Loss({ mode = 'mean', title }: LossProps) {
     <LossReadoutView
       title={plainMixed(heading, macros)}
       heading={<TexText>{heading}</TexText>}
-      train={value === Infinity ? '∞' : formatLoss(value)}
+      train={formatLoss(value)}
       val={null}
       hideSplit
       diverged={diverged}

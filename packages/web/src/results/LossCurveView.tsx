@@ -179,6 +179,10 @@ export function LossCurveView({
 
   // Evaluated once per published host (at most once per frame while running), not per redraw.
   const data = useMemo(() => {
+    // The sweep gives NaN at a probability of exactly 0 or 1; the live loss of the same
+    // parameters says what it is there (0 or Infinity).
+    const atDot = (v: number | undefined): number =>
+      v !== undefined && !Number.isNaN(v) ? v : (useStore.getState().liveLoss?.train ?? Number.NaN);
     if (!canTrain || !range || !visited) return null;
     if (stable) {
       // The whole range and the ends of the painted pieces, padded so the size rarely changes
@@ -196,7 +200,7 @@ export function LossCurveView({
       const out = lossCurve(param.axis, all);
       if (!out) return null;
       const full = out.subarray(0, grid.length);
-      const now = out[grid.length + slots] ?? Number.NaN;
+      const now = atDot(out[grid.length + slots]);
       const slope = tan ? lossSlope(param.axis) : null;
       const ends = out.subarray(grid.length, grid.length + slots);
       const painted = paintPieces(grid, full, shown, ends);
@@ -208,7 +212,7 @@ export function LossCurveView({
     all[values.length] = cur; // the last entry is the loss at the dot
     const out = lossCurve(param.axis, all);
     if (!out) return null;
-    const now = out[values.length] ?? Number.NaN;
+    const now = atDot(out[values.length]);
     const curve = out.subarray(0, values.length);
     const slope = tan ? lossSlope(param.axis) : null;
     return { values, curve, now, slope, y: yRange(curve, now), dots: [], pieces: [] };
@@ -265,6 +269,8 @@ export function LossCurveView({
     if (!stable && Number.isFinite(data.now)) {
       drawTangent(ctx, c, xs, ys, range, data, cur);
       drawCircle(ctx, c, xs.px(cur), ys.px(data.now), true);
+    } else if (!stable && data.now === Infinity) {
+      drawCircle(ctx, c, xs.px(cur), m.t + 6, false); // an infinite loss: an open ring at the top
     }
     ctx.restore();
     drawAxes(
