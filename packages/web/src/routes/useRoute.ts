@@ -55,9 +55,10 @@ export function startRouting(): () => void {
     syncLesson(route.kind === 'lesson' ? route.slug : null);
     step(true);
   };
+  // Subscribed first, so a stage loaded at start arms here as it does later.
+  const unsub = useStore.subscribe(() => step(false));
   onHash();
   window.addEventListener('hashchange', onHash);
-  const unsub = useStore.subscribe(() => step(false));
   return () => {
     window.removeEventListener('hashchange', onHash);
     unsub();
