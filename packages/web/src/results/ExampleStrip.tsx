@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { exampleSource } from '@tinker/core';
 import { useStore } from '../state/store.js';
 import { formatCell, maxFinite, NUMBERS_MAX, stripCells } from './exampleStripModel.js';
@@ -13,21 +13,28 @@ import own from './ExampleStrip.module.css';
  * cell shows in the header on hover or tap. Recomputed once per published host.
  */
 export function ExampleStrip() {
+  return <ExampleStripView {...useExampleData()} title="Examples" format={formatCell} />;
+}
+
+/**
+ * The data of the strip. `fix` may repair the per-example losses before they become cells (the
+ * lesson kit does, at probabilities of exactly 0 and 1).
+ */
+export function useExampleData(fix?: (losses: Float32Array) => Float32Array) {
   const host = useStore((s) => s.host);
   const graph = useStore((s) => s.graph);
   const analysis = useStore((s) => s.analysis);
   const dataset = useStore((s) => s.dataset);
   const exampleLosses = useStore((s) => s.exampleLosses);
   const step = useStore((s) => s.step);
-  const [active, setActive] = useState<number | null>(null);
   // The loss that gets the darkest shade only grows, until the graph, the data or the run changes.
   const scale = useRef({ graph: graph as object, dataset: dataset as object, step, max: 0 });
-  useEffect(() => setActive(null), [graph, dataset]);
 
   const data = useMemo(() => {
     const src = exampleSource(graph, analysis);
-    const losses = src ? exampleLosses('train') : null;
-    if (!src || !losses) return null;
+    const raw = src ? exampleLosses('train') : null;
+    if (!src || !raw) return null;
+    const losses = fix ? fix(raw) : raw;
     const mode = src.type === 'log_loss' || src.type === 'cross_entropy' ? 'prob' : 'loss';
     const sc = scale.current;
     if (sc.graph !== graph || sc.dataset !== dataset || step < sc.step) sc.max = 0;
@@ -46,14 +53,40 @@ export function ExampleStrip() {
     // `host` stands for every change of the parameters
   }, [host, graph, analysis, dataset, exampleLosses, step]);
 
+  return { data, graph, dataset };
+}
+
+/** One shape per class (class c uses `c mod 6`), so a class is not told by colour alone. */
+const MARKS = ['○', '●', '▲', '■', '◆', '✚'];
+const colorOf = (cls: number): string => (cls >= 0 ? `var(--class-${cls % 6})` : 'var(--accent)');
+
+/** The drawing of the strip from its props: the app's panel and the lesson kit's `Examples`. */
+export function ExampleStripView({
+  data,
+  graph,
+  dataset,
+  title,
+  format,
+  classNames,
+}: ReturnType<typeof useExampleData> & {
+  title: ReactNode;
+  format: (v: number) => string;
+  /** Given (the kit): a key of the classes, and a mark of its class in each cell. */
+  classNames?: readonly string[] | undefined;
+}) {
+  const [active, setActive] = useState<number | null>(null);
+  useEffect(() => setActive(null), [graph, dataset]);
+
   const n = data?.cells.length ?? 0;
   const numbers = n <= NUMBERS_MAX;
   const cur = data && active !== null ? data.cells[active] : undefined;
   const size = numbers ? '34px' : '9px';
+  const marked = classNames && data?.cells.some((c) => c.cls >= 0) ? classNames : null;
+  const classOf = (cls: number): string => (marked && cls >= 0 ? (marked[cls] ?? '') : '');
   return (
     <div className={styles.panel} data-testid="example-strip">
       <div className={styles.head} data-panel-head="">
-        <span className={styles.title}>Examples</span>
+        <span className={styles.title}>{title}</span>
         {data && (
           <span className={own.legend}>
             {data.mode === 'prob' ? 'p of what happened' : 'loss per example'}
@@ -61,10 +94,21 @@ export function ExampleStrip() {
         )}
         {cur && active !== null && (
           <span className={own.read} data-testid="example-read">
-            #{active + 1} {formatCell(cur.value)}
+            #{active + 1} {classOf(cur.cls)} {format(cur.value)}
           </span>
         )}
       </div>
+      {marked && (
+        <div className={own.key} data-testid="example-key">
+          {marked.map((name, c) => (
+            <span key={name}>
+              <span aria-hidden="true">{MARKS[c % 6]}</span>
+              <span className={own.swatch} style={{ background: colorOf(c) }} />
+              {name}
+            </span>
+          ))}
+        </div>
+      )}
       {!data || n === 0 ? (
         <div className={own.note} data-testid="example-none">
           The score is not a plain average over the examples, so there is no value per example.
@@ -74,7 +118,12 @@ export function ExampleStrip() {
           <div
             className={own.grid}
             data-testid="example-grid"
-            style={{ '--cell': size, '--cell-h': size } as CSSProperties}
+            style={
+              {
+                '--cell': size,
+                '--cell-h': marked && numbers ? '46px' : size,
+              } as CSSProperties
+            }
             onPointerLeave={(e) => {
               if (e.pointerType === 'mouse') setActive(null); // a tap keeps its value shown
             }}
@@ -86,7 +135,8 @@ export function ExampleStrip() {
             }}
           >
             {data.cells.map((c, i) => {
-              const color = c.cls >= 0 ? `var(--class-${c.cls % 6})` : 'var(--accent)';
+              const color = colorOf(c.cls);
+              const of = classOf(c.cls);
               return (
                 <div
                   key={i}
@@ -94,7 +144,7 @@ export function ExampleStrip() {
                   data-testid="example-cell"
                   data-i={i}
                   data-value={c.value}
-                  title={formatCell(c.value)}
+                  title={of ? `${of}: ${format(c.value)}` : format(c.value)}
                   onPointerEnter={() => setActive(i)}
                   onPointerDown={(e) => {
                     (e.target as Element).releasePointerCapture?.(e.pointerId); // touch captures
@@ -109,7 +159,21 @@ export function ExampleStrip() {
                         : { height: '100%', background: color, opacity: 0.1 + 0.8 * c.frac }
                     }
                   />
-                  {numbers && <span className={own.num}>{formatCell(c.value)}</span>}
+                  {marked && c.cls >= 0 && (
+                    <span
+                      className={numbers ? own.mark : own.markSmall}
+                      data-testid="example-mark"
+                      role="img"
+                      aria-label={of}
+                    >
+                      {MARKS[c.cls % 6]}
+                    </span>
+                  )}
+                  {numbers && (
+                    <span className={marked ? `${own.num} ${own.numLow}` : own.num}>
+                      {format(c.value)}
+                    </span>
+                  )}
                 </div>
               );
             })}

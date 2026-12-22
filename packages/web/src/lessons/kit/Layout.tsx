@@ -1,6 +1,11 @@
 import { Children, type ReactNode } from 'react';
 import styles from './Layout.module.css';
 
+/**
+ * Props of `Split` and `Stack`.
+ *
+ * @example <Stack sizes={['auto', 1]}>...</Stack>
+ */
 export type LayoutProps = {
   children: ReactNode;
   /**
@@ -33,12 +38,18 @@ function Cells({ children, sizes, className }: LayoutProps & { className: string
 /**
  * Children side by side, filling the room; one above the other in portrait. The page never
  * scrolls: a child that does not fit scrolls inside its own cell.
+ *
+ * @example <Split sizes={[2, 1]}><ModelCanvas /><Loss /></Split>
  */
 export function Split(props: LayoutProps) {
   return <Cells {...props} className={styles.split} />;
 }
 
-/** Children one above the other, filling the room. A child that does not fit scrolls in its cell. */
+/**
+ * Children one above the other, filling the room. A child that does not fit scrolls in its cell.
+ *
+ * @example <Stack sizes={['auto', 1]}><Loss /><LossCurve param="bias" /></Stack>
+ */
 export function Stack(props: LayoutProps) {
   return <Cells {...props} className={styles.stack} />;
 }

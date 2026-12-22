@@ -1,8 +1,9 @@
-import { Component, useEffect, type ReactNode } from 'react';
+import { Component, useEffect, useState, type ReactNode } from 'react';
 import appStyles from '../App.module.css';
 import { useEditShortcuts } from '../canvas/actions.js';
 import { useLayoutMode } from '../layout/useLayoutMode.js';
 import { LANDING_HASH } from '../routes/lectureRoute.js';
+import { useStore } from '../state/store.js';
 import { applyThemePref, readThemePref } from '../themePref.js';
 import { useLessonStore } from './session.js';
 import styles from './LessonPage.module.css';
@@ -38,6 +39,32 @@ function Shortcuts(): null {
   return null;
 }
 
+export const ENGINE_LOADING = 'Loading the training engine…';
+export const ENGINE_SLOW_MS = 1500;
+export const ENGINE_FAILED = 'The training engine could not be loaded. Reload the page.';
+
+/** The one place a lesson says its numbers are not there yet, or never will be. */
+function EngineNotice() {
+  const status = useStore((s) => s.engineStatus);
+  // Loading is mentioned only when it takes a while, so a normal load does not flash a line.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setSlow(true), ENGINE_SLOW_MS);
+    return () => clearTimeout(id);
+  }, []);
+  if (status === 'ready' || (status === 'loading' && !slow)) return null;
+  return (
+    <p
+      className={styles.engine}
+      data-failed={status === 'error'}
+      role={status === 'error' ? 'alert' : 'status'}
+      data-testid="lesson-engine"
+    >
+      {status === 'error' ? ENGINE_FAILED : ENGINE_LOADING}
+    </p>
+  );
+}
+
 /** The app's theme toggle is not on the page: still follow the system theme while open. */
 function useSystemTheme(): void {
   useEffect(() => {
@@ -63,6 +90,7 @@ export function LessonPage({ slug, notice }: { slug: string; notice: string }) {
     body = (
       <Boundary key={lesson.key}>
         <Shortcuts />
+        <EngineNotice />
         <View />
       </Boundary>
     );

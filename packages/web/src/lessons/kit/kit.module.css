@@ -1,0 +1,103 @@
+.fill {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 140px;
+}
+
+.canvas {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 200px;
+}
+
+.problem {
+  margin: 0;
+  padding: var(--sp-2);
+  color: var(--issue-fg);
+  background: var(--issue-bg);
+  border-radius: var(--radius);
+}
+
+.dial {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  padding: 0 var(--sp-2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dialHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--sp-2);
+  font-size: 24px;
+}
+
+.dialValue {
+  min-width: 4ch;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.track:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.track[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.rail {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ctl-border);
+}
+
+.thumb {
+  position: absolute;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: var(--shadow-2);
+  transform: translate(-50%, -50%);
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 6px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+@media (pointer: coarse) {
+  .track {
+    height: 48px;
+  }
+}

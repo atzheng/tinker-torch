@@ -30,11 +30,26 @@ export const WEIGHT_LIMIT = 100;
 export const PAUSE_FIRST = 'Pause training to set a weight by hand.';
 export const DIVERGED_FIRST = 'Reset the run before setting a weight by hand.';
 
+type StrokeListener = (node: string, from: number, to: number) => void;
+const strokeListeners = new Set<StrokeListener>();
+
+/**
+ * Hears each stretch of values a hand edit of a Weight or Bias passes through without jumping (a
+ * drag between two pointer positions, an arrow step), just before it is written.
+ */
+export function onStroke(fn: StrokeListener): () => void {
+  strokeListeners.add(fn);
+  return () => strokeListeners.delete(fn);
+}
+
 export type WeightEdit = {
   /** Value when the edit began. */
   start: number;
-  /** Write a value into the live model (previews: no undo step yet). Returns the value written. */
-  set: (v: number) => number;
+  /**
+   * Write a value into the live model (previews: no undo step yet). Returns the value written.
+   * `connected`: the value was reached from the last one through those between (`onStroke`).
+   */
+  set: (v: number, connected?: boolean) => number;
   /** End the edit; a changed value becomes one undo step. */
   commit: () => void;
   /** End the edit and put the old values back. */
@@ -136,9 +151,12 @@ export function beginWeightEdit(t: WeightTarget): WeightEdit | null {
   };
   return {
     start,
-    set: (v) => {
+    set: (v, connected = false) => {
       if (dead) return last;
       const c = clamp(Number.isFinite(v) ? v : start);
+      if (connected && scalar) {
+        for (const fn of strokeListeners) fn(t.node, Math.fround(last), Math.fround(c));
+      }
       if (write(c)) last = c;
       return last;
     },
@@ -179,7 +197,7 @@ export function weightDragHandlers(
   let frame: number | null = null;
   const flush = () => {
     frame = null;
-    if (edit && pending !== null) edit.set(pending);
+    if (edit && pending !== null) edit.set(pending, true);
     pending = null;
   };
   const stop = () => {
@@ -201,7 +219,7 @@ export function weightDragHandlers(
     onEnd: (p) => {
       if (!edit) return;
       stop();
-      edit.set(edit.start - p.dy * WEIGHT_PER_PX);
+      edit.set(edit.start - p.dy * WEIGHT_PER_PX, true);
       edit.commit();
       edit = null;
     },
