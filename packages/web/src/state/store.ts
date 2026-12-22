@@ -13,6 +13,7 @@ import {
 import { neuronSelectionLive } from '../canvas/pure.js';
 import { analyseWithTrees } from './treeFits.js';
 import { noteHost } from './hostShape.js';
+import { attachExplored } from './explored.js';
 import { createDataSlice, type DataSlice } from './dataSlice.js';
 import { createGraphSlice, type GraphSlice } from './graphSlice.js';
 import { createPresetSlice, type PresetSlice } from './presetSlice.js';
@@ -83,6 +84,8 @@ useStore.subscribe((s, prev) => {
 attachTrainLoop(useStore);
 // After the train loop, so a resync has finished before undo or redo writes hand-set weights back.
 attachWeightHistory(useStore);
+// The 1-D loss curve's visited values, kept while its panel is unmounted.
+attachExplored(useStore);
 
 // Host snapshots remember the graph they were published with (the neuron view checks shapes).
 useStore.subscribe((s, prev) => {

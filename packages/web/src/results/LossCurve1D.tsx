@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { listParams, type CurveParam } from '../plot/lossCurve1d.js';
+import { exploredOf, restartExplored } from '../state/explored.js';
 import { useUiLabel, useUiOption, useUiShown } from '../state/disclosure.js';
 import { useStore } from '../state/store.js';
 import { plainMixed, useLossName } from '../state/nodeNames.js';
@@ -48,7 +49,11 @@ function Panel({ params, hostKey }: { params: ReturnType<typeof listParams>; hos
         <select
           className={styles.picker}
           value={param.key}
-          onChange={(e) => setPick(e.target.value)}
+          onChange={(e) => {
+            const i = params.findIndex((p) => p.key === e.target.value);
+            restartExplored(i, params[i]?.value ?? Number.NaN);
+            setPick(e.target.value);
+          }}
           data-testid="loss-1d-axis"
           aria-label="Parameter on the axis"
         >
@@ -90,6 +95,7 @@ function Panel({ params, hostKey }: { params: ReturnType<typeof listParams>; hos
       param={param}
       hostKey={hostKey}
       runKey={runKey}
+      kept={() => exploredOf(params.indexOf(param))}
       title={panelTitle}
       lossName={lossName}
       xLabel={param.label}
