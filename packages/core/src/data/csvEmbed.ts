@@ -4,7 +4,7 @@
  * class index), not the raw CSV text: it is smaller, parses without guessing, and reopens exactly
  * as the dialog built it (same target, inputs, kind, categories and classes). Pure; never fetches.
  */
-import { getTable, registerTable } from './real.js';
+import { getTable, registerTable, unregisterTable } from './real.js';
 import { SETS, type SetKind } from './sets.js';
 import { CSV_LIMITS, type CsvBuild } from './csv.js';
 
@@ -153,6 +153,17 @@ export function embeddedToBuild(e: EmbeddedCsv): CsvBuild {
       real: true,
       f: () => NaN,
     },
+  };
+}
+
+/** The `csv` dataset as it is now (also "none opened"); the returned function puts it back. */
+export function saveCsvRegistry(): () => void {
+  const spec = SETS.csv;
+  const table = getTable('csv');
+  return () => {
+    SETS.csv = spec;
+    if (table) registerTable('csv', table);
+    else unregisterTable('csv');
   };
 }
 

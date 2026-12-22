@@ -133,6 +133,10 @@ export function registerTable(set: DatasetName, table: RealTable): void {
   tables.set(set, table);
 }
 
+export function unregisterTable(set: DatasetName): void {
+  tables.delete(set);
+}
+
 export function getTable(set: DatasetName): RealTable | undefined {
   return tables.get(set);
 }

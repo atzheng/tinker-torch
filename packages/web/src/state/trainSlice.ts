@@ -26,7 +26,13 @@ import { currentLossMode, type ExampleStatsPair } from './lossMode.js';
 import { plotIndex } from './plotPrediction.js';
 import { probabilitySentence } from './probRange.js';
 import type { Store } from './store.js';
-import { bumpWeightGeneration, scalarHostFor, type ScalarCarry } from './weightHistory.js';
+import {
+  bumpWeightGeneration,
+  scalarHostFor,
+  setWeightGeneration,
+  weightGeneration,
+  type ScalarCarry,
+} from './weightHistory.js';
 
 /**
  * Train slice (tinker-27m.2).
@@ -156,6 +162,15 @@ export type TrainSlice = {
    * installed); true otherwise (also when the engine is still loading: the weights are kept).
    */
   loadHost: (host: HostParams) => boolean;
+  /**
+   * The weights of the run (also those kept while the graph is invalid) and its seed, to be put
+   * back by `restoreRun`. Not the loss history or the step count.
+   */
+  saveRun: () => SavedRun;
+  /** Call with the saved run's graph already current. The loop stays stopped, the run is new. */
+  restoreRun: (run: SavedRun) => void;
+  /** Reset without drawing a new seed: fresh weights from the run seed and the start values. */
+  freshRun: () => void;
   /** Set the run seed (init of new layers, batch order, dropout) before applying a loaded graph. */
   setRunSeed: (seed: number) => void;
   /**
@@ -219,6 +234,16 @@ export const MAX_HISTORY = 20000;
 export function valEvery(nVal: number): number {
   return nVal <= 100 ? 1 : Math.ceil(nVal / 100);
 }
+
+export type SavedRun = {
+  host: HostParams | null;
+  hostGraph: Graph | null;
+  hostAnalysis: Analysis | null;
+  lastFits: TreeFits | null;
+  seed: number;
+  diverged: boolean;
+  generation: number;
+};
 
 type Runtime = {
   engine: Engine | null;
@@ -805,6 +830,34 @@ export const createTrainSlice: StateCreator<Store, [], [], TrainSlice> = (set, g
         probIssue: probSentence(),
       });
       return !engine || rt.state !== null;
+    },
+    freshRun: () => resync(true),
+    saveRun: () => {
+      const { engine, state } = rt;
+      const live = engine && state ? engine.toHost(state.params) : null;
+      return {
+        host: rt.host && Object.assign(Object.create(null) as HostParams, rt.host, live),
+        hostGraph: rt.hostGraph,
+        hostAnalysis: rt.hostAnalysis,
+        lastFits: rt.lastFits,
+        seed: rt.seed,
+        diverged: get().diverged,
+        generation: weightGeneration(),
+      };
+    },
+    restoreRun: (run) => {
+      stopLoop();
+      disposeState(); // or resync would merge the current weights over the saved ones
+      rt.host = run.host;
+      rt.hostGraph = run.hostGraph;
+      rt.hostAnalysis = run.hostAnalysis;
+      rt.lastFits = run.lastFits;
+      rt.seed = run.seed;
+      rt.lastGraph = null; // a new run
+      set({ diverged: false });
+      resync();
+      set({ diverged: run.diverged });
+      setWeightGeneration(run.generation); // earlier hand edits can be undone again
     },
     setRunSeed: (seed) => {
       rt.seed = seed;

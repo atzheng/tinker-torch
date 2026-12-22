@@ -1,0 +1,22 @@
+.split,
+.stack {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--sp-3);
+  min-width: 0;
+  min-height: 0;
+}
+.split {
+  flex-direction: row;
+}
+.stack,
+[data-layout='portrait'] .split {
+  flex-direction: column;
+}
+.cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}

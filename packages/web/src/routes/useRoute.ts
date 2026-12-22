@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { syncLesson } from '../lessons/session.js';
 import { loadBundled } from '../topbar/PresetMenu.js';
 import { presetTitle } from '../presets/index.js';
 import { useStore } from '../state/store.js';
@@ -15,9 +16,10 @@ export function useRoute(): Route {
   return parseRoute(useSyncExternalStore(subscribe, snapshot, () => ''));
 }
 
-/** True when the hash is a lecture stage route (start-up then skips `?preset=`). */
-export function hashIsStage(hash: string): boolean {
-  return parseRoute(hash).kind === 'stage';
+/** True when the hash names its own model, a stage or a lesson (start-up then skips `?preset=`). */
+export function hashSkipsPreset(hash: string): boolean {
+  const { kind } = parseRoute(hash);
+  return kind === 'stage' || kind === 'lesson';
 }
 
 /**
@@ -25,7 +27,9 @@ export function hashIsStage(hash: string): boolean {
  * hashchange to a stage route the stage is loaded (one undo step, as the Presets menu does) unless
  * it is already the loaded preset. When something else later replaces the stage (another preset,
  * a file, Undo) the hash is cleared with `replaceState` (no history entry, no hashchange). The
- * landing page and the free canvas load nothing. Returns a stop function.
+ * landing page and the free canvas load nothing. Lesson routes are opened and left here too
+ * (`lessons/session.ts`), before the stage step, so a stage loads over the app's own work and not
+ * over a lesson's. Returns a stop function.
  */
 export function startRouting(): () => void {
   let armed = false;
@@ -43,8 +47,13 @@ export function startRouting(): () => void {
       armed = (useStore.getState().preset?.title ?? null) === presetTitle(name);
     }
   };
-  step(true);
-  const onHash = () => step(true);
+  const onHash = () => {
+    const route = parseRoute(window.location.hash);
+    if (route.kind === 'lesson') armed = false;
+    syncLesson(route.kind === 'lesson' ? route.slug : null);
+    step(true);
+  };
+  onHash();
   window.addEventListener('hashchange', onHash);
   const unsub = useStore.subscribe(() => step(false));
   return () => {

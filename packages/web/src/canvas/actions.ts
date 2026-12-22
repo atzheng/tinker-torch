@@ -39,29 +39,39 @@ function isEditable(t: EventTarget | null): boolean {
   return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
-/** Delete or Backspace delete the selection; Ctrl/Cmd+Z undoes, with Shift (or Ctrl+Y) redoes. */
+let users = 0;
+
+/**
+ * Delete or Backspace delete the selection; Ctrl/Cmd+Z undoes, with Shift (or Ctrl+Y) redoes.
+ * One listener however many callers (a lesson page and a canvas inside it).
+ */
 export function useEditShortcuts(): void {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isEditable(e.target)) return;
-      const s = useStore.getState();
-      const mod = e.ctrlKey || e.metaKey;
-      // A hidden undo or redo control disables its shortcut too (preset disclosure).
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          if (uiShown('btn-redo')) s.redo();
-        } else if (uiShown('btn-undo')) s.undo();
-      } else if (mod && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        if (uiShown('btn-redo')) s.redo();
-      } else if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) {
-        if (!s.selection) return;
-        e.preventDefault();
-        deleteSelection();
-      }
+    users += 1;
+    if (users === 1) window.addEventListener('keydown', onKey);
+    return () => {
+      users -= 1;
+      if (users === 0) window.removeEventListener('keydown', onKey);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, []);
 }
+
+const onKey = (e: KeyboardEvent): void => {
+  if (isEditable(e.target)) return;
+  const s = useStore.getState();
+  const mod = e.ctrlKey || e.metaKey;
+  // A hidden undo or redo control disables its shortcut too (preset disclosure).
+  if (mod && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) {
+      if (uiShown('btn-redo')) s.redo();
+    } else if (uiShown('btn-undo')) s.undo();
+  } else if (mod && e.key.toLowerCase() === 'y') {
+    e.preventDefault();
+    if (uiShown('btn-redo')) s.redo();
+  } else if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) {
+    if (!s.selection) return;
+    e.preventDefault();
+    deleteSelection();
+  }
+};
