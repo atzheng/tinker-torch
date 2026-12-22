@@ -56,10 +56,10 @@ const settle = (page, ms = 500) =>
   }, ms);
 
 /**
- * What is wrong with the page as it stands: nothing shown, page overflow (the lesson page hides
- * its own, so nothing would scroll), images that did not load, and text or controls that are
- * outside the window or cut by a box that hides its overflow. Parts that scroll inside
- * themselves do not count.
+ * What is wrong with the page as it stands: nothing shown, a `Split` or `Stack` cell, kit part or
+ * control with no size, page overflow (the lesson page hides its own, so nothing would scroll),
+ * images that did not load, and text or controls that are outside the window or cut by a box that
+ * hides its overflow. Parts that scroll inside themselves do not count.
  */
 const inspect = (page) =>
   page.evaluate(async () => {
@@ -69,6 +69,52 @@ const inspect = (page) =>
     const seen = (el) =>
       el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
       !el.closest('.katex-mathml');
+
+    // What takes no room: nobody sees it, and a box that scrolls would hide that it is cut off.
+    const PARTS = {
+      '[data-testid="dial"]': 'Dial',
+      '[data-testid="swap"]': 'Swap',
+      '[data-testid="numberline"]': 'NumberLine',
+      '[data-testid="model-canvas"]': 'ModelCanvas',
+      '[data-testid="loss-curve-1d"]': 'LossCurve',
+      '[data-testid="loss-readout"]': 'Loss',
+      '[data-testid="example-strip"]': 'Examples',
+      '[role="group"][aria-label="History"]': 'EditButtons',
+    };
+    const CELL = '[data-testid="lesson-cell"]';
+    const SIZED = [CELL, ...Object.keys(PARTS), 'button, input, select, [role="slider"], canvas'];
+    const partName = (el) => Object.entries(PARTS).find(([s]) => el.matches(s))?.[1];
+    /** "cell 2 of the Split in cell 1 of the Stack": the cells around `el`, itself included. */
+    const place = (el) => {
+      const steps = [];
+      for (let c = el.closest(CELL); c; c = c.parentElement.closest(CELL)) {
+        const i = [...c.parentElement.children].indexOf(c) + 1;
+        steps.push(`cell ${i} of the ${c.parentElement.dataset.kit}`);
+      }
+      return steps.join(' in ');
+    };
+    const empty = [];
+    for (const el of lesson.querySelectorAll(SIZED.join(', '))) {
+      // A cell with nothing in it (a part that returned null) is meant to take no room.
+      if (!seen(el) || (el.matches(CELL) && el.childElementCount === 0)) continue;
+      const r = el.getBoundingClientRect();
+      if ((r.width >= 2 && r.height >= 2) || empty.some((e) => e.el.contains(el))) continue;
+      const where = place(el);
+      let name;
+      if (el.matches(CELL)) {
+        const held = Object.entries(PARTS)
+          .filter(([s]) => el.querySelector(s))
+          .map(([, n]) => n);
+        name = held.length ? `${where} (holding ${held.join(', ')})` : where;
+      } else {
+        const what =
+          partName(el) ?? `${el.getAttribute('role') ?? el.tagName.toLowerCase()} control`;
+        name = `the ${what}${where && ` in ${where}`}`;
+      }
+      empty.push({ el, text: `${name} has no size` });
+    }
+    out.push(...empty.slice(0, 3).map((e) => e.text));
+    if (empty.length > 3) out.push('more cells or controls have no size');
 
     // Text (per text node) and controls, with their boxes. KaTeX and svg count as one piece each.
     const WHOLE = '.katex, svg';
@@ -395,6 +441,16 @@ async function moveDials(page) {
 async function tryOptions(page, look) {
   const swaps = page.locator('[data-testid="swap"]');
   for (let i = 0; i < (await swaps.count()); i++) {
+    // `look` reports a cell or Swap with no size; its radios cannot be clicked.
+    const hidden = await swaps.nth(i).evaluate((el) => {
+      for (let a = el; a; a = a.parentElement) {
+        if (a !== el && !a.matches('[data-testid="lesson-cell"]')) continue;
+        const r = a.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return true;
+      }
+      return false;
+    });
+    if (hidden) continue;
     const radios = swaps.nth(i).locator('input[type="radio"]');
     const n = await radios.count();
     const first = await radios.evaluateAll((els) => els.findIndex((e) => e.checked));
@@ -402,10 +458,17 @@ async function tryOptions(page, look) {
     const before = await steps();
     for (let k = 0; k < n; k++) {
       if ((await lessonMessage(page)).length) return;
-      await radios.nth(k).check();
+      // A choice that crashes the page takes the radio with it: `look` says what happened.
+      await radios
+        .nth(k)
+        .check()
+        .catch(async (e) => {
+          if ((await lessonMessage(page)).length === 0) throw e;
+        });
       await settle(page, 100);
       await look(` after choosing option ${k + 1} of a Swap`);
     }
+    if ((await lessonMessage(page)).length) return;
     if (first >= 0) await radios.nth(first).check();
     else {
       for (let extra = (await steps()) - before; extra > 0; extra--) {
@@ -483,6 +546,11 @@ async function checkView(browser, view, { url, dir, answer, interact, problem, s
     }
   };
 
+  /** A control that failed because the lesson stopped under it: `look` reports the crash. */
+  const failedControl = async (text) => {
+    if ((await lessonMessage(page)).length === 0) problem(text);
+  };
+
   stage(`loading ${view.name}`);
   await page.goto(url);
   let message;
@@ -510,7 +578,7 @@ async function checkView(browser, view, { url, dir, answer, interact, problem, s
     try {
       await moveDials(page);
     } catch (e) {
-      problem(`the Dials could not be moved: ${brief(e)}`);
+      await failedControl(`the Dials could not be moved: ${brief(e)}`);
     }
     await settle(page);
     await look(' after moving the Dials');
@@ -518,8 +586,9 @@ async function checkView(browser, view, { url, dir, answer, interact, problem, s
     try {
       await tryOptions(page, look);
     } catch (e) {
-      problem(`a Swap could not be tried: ${brief(e)}`);
+      await failedControl(`a Swap could not be tried: ${brief(e)}`);
     }
+    await look(' after trying the Swaps');
   }
   const [stopped] = answer && result.loaded ? await lessonMessage(page) : [];
   if (stopped) {
@@ -532,7 +601,10 @@ async function checkView(browser, view, { url, dir, answer, interact, problem, s
     try {
       result.answer = await ('param' in answer ? checkParamAnswer : checkLossAnswer)(page, answer);
     } catch (e) {
-      result.answer = { ok: false, reason: `the check stopped: ${brief(e)}` };
+      const [crash] = await lessonMessage(page);
+      result.answer = crash
+        ? { ok: null, reason: `the lesson stopped ("${oneLine(crash)}")` }
+        : { ok: false, reason: `the check stopped: ${brief(e)}` };
     }
     await settle(page);
     await look(' after setting the answer');
