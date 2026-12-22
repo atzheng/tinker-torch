@@ -46,6 +46,10 @@
   min-height: 0;
   min-width: 160px;
 }
+/* The score buttons stay clear of the separator's touch strip, however narrow a student drags. */
+.column[data-orientation='row'] .slot[data-panel='loss'] {
+  min-width: 192px;
+}
 .column[data-orientation='row'] .slot[data-drop-before='true'] {
   box-shadow: inset 3px 0 0 var(--accent);
 }

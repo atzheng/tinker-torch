@@ -120,6 +120,7 @@
 
 .readoutModes {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
   font-family: var(--font);
   font-size: var(--fs-xs);
@@ -144,6 +145,7 @@
 
 .readoutGroup {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
@@ -156,7 +158,9 @@
 }
 
 .readoutTrain {
-  font-size: 30px;
+  /* A number is never cut: it shrinks with a narrow panel (9.313e-10 fits 160 px) and, beside its
+     label, moves to its own line. */
+  font-size: min(30px, 16cqw);
   font-weight: 600;
   color: var(--series-train);
   white-space: nowrap;
@@ -183,9 +187,10 @@
 }
 
 /* Short panels: one compact line, and none at the 96 px minimum, where the header and the Pins row
-   already leave the plot little room. The loss panel is a size container. */
+   already leave the plot little room. The score-only panel has no plot and always shows it.
+   The loss panel is a size container. */
 @container lossPanel (max-height: 120px) {
-  .readout {
+  .lossPanel:not(.scorePanel) .readout {
     display: none;
   }
 }
@@ -201,4 +206,8 @@
 
 .lossPanel {
   container: lossPanel / size;
+}
+/* The Loss panel without its chart (`panel-score` alone). */
+.scorePanel {
+  overflow: auto;
 }

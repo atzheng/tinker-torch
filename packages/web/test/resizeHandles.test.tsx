@@ -6,7 +6,7 @@ import { App, gridFor } from '../src/App.js';
 import { mlpGraph } from './mlpGraph.js';
 import { useStore } from '../src/state/store.js';
 import { loadText, saveText } from '../src/topbar/FileMenu.js';
-import { DEFAULT_WEIGHTS } from '../src/results/panelLayout.js';
+import { DEFAULT_ROW_WEIGHTS, DEFAULT_WEIGHTS } from '../src/results/panelLayout.js';
 import { DEFAULT_REGION_SIZES, REGION_LIMITS } from '../src/layout/regionSizes.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -103,6 +103,25 @@ test('panel splitter: focusable separator with values; drag and arrow keys resiz
   expect(s().panelOrder.slice(0, 2)).toEqual(['fit', 'loss']);
   expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
   done();
+});
+
+test('the column and the portrait row keep separate panel weights', () => {
+  s().setPanelRowWeights({ ...DEFAULT_ROW_WEIGHTS });
+  const resize = (width: number, height: number) => {
+    window.innerWidth = width;
+    window.innerHeight = height;
+    const { q, done } = mount();
+    act(() => s().setViewTab('full'));
+    key(q('splitter-fit-loss'), width < height ? 'ArrowRight' : 'ArrowDown');
+    done();
+  };
+  resize(1024, 768);
+  const column = s().panelWeights;
+  expect(column.fit).toBeGreaterThan(1);
+  expect(s().panelRowWeights).toEqual(DEFAULT_ROW_WEIGHTS);
+  resize(768, 1024);
+  expect(s().panelRowWeights.fit).toBeGreaterThan(1);
+  expect(s().panelWeights).toEqual(column);
 });
 
 test('results region handle (landscape): drag left widens, keys step, limits hold', () => {

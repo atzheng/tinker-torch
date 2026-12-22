@@ -6,6 +6,7 @@ import { PIN_LIMIT, type Pin } from '../results/pinsModel.js';
 import {
   DEFAULT_ORDER,
   DEFAULT_WEIGHTS,
+  DEFAULT_ROW_WEIGHTS,
   type PanelId,
   type PanelWeights,
 } from '../results/panelLayout.js';
@@ -79,8 +80,11 @@ export type ViewSlice = {
    */
   panelOrder: PanelId[];
   panelWeights: PanelWeights;
+  /** The portrait row's weights (widths), apart from the column's `panelWeights`. */
+  panelRowWeights: PanelWeights;
   setPanelOrder: (order: PanelId[]) => void;
   setPanelWeights: (weights: PanelWeights) => void;
+  setPanelRowWeights: (weights: PanelWeights) => void;
   /**
    * Sizes of the main regions the user dragged (tinker-9qh): results width (landscape), results
    * band height (portrait), instructions steps cap; fractions of the window, null = default.
@@ -148,8 +152,10 @@ export const createViewSlice: StateCreator<ViewSlice, [], [], ViewSlice> = (set,
   removePin: (id) => set((s) => ({ pins: s.pins.filter((p) => p.id !== id) })),
   panelOrder: [...DEFAULT_ORDER],
   panelWeights: { ...DEFAULT_WEIGHTS },
+  panelRowWeights: { ...DEFAULT_ROW_WEIGHTS },
   setPanelOrder: (panelOrder) => set({ panelOrder }),
   setPanelWeights: (panelWeights) => set({ panelWeights }),
+  setPanelRowWeights: (panelRowWeights) => set({ panelRowWeights }),
   regionSizes: { ...DEFAULT_REGION_SIZES },
   setRegionSize: (key, value) => set((s) => ({ regionSizes: { ...s.regionSizes, [key]: value } })),
   fresh: new Set(),
