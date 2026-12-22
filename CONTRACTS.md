@@ -43,6 +43,7 @@ packages/engine/test/
   leak.test.ts       10,000 steps, flat live-array count
 packages/engine/spike/        milestone 1 only; kept for reference after the spike
 tools/torch-ref/gen.py        uv script that writes the fixtures (section 11)
+tools/eslint/lesson-imports.js  the lint rule for the lesson import boundary (section 12)
 tools/data-ref/build.mjs      opt-in Node script that downloads the classic datasets and writes packages/core/src/data/real/*.json (section 6)
 packages/web/src/
   main.tsx  App.tsx            shell: five regions, theme, portrait notice
@@ -62,6 +63,9 @@ packages/web/src/
   plot/axes.ts  plot/canvas.ts plot/color.ts   shared plotting helpers (canvas 2D)
   trainbar/TrainingBar.tsx
   presets/*.json               bundled presets (section 12)
+  lessons/kit/                 the lesson kit; index.ts is its only public entry (section 12, "Lessons")
+  lessons/<slug>/index.tsx     one React lesson (folders starting `_` are for development and tests)
+  lessons/registry.ts, session.ts, LessonPage.tsx   lazy loading, what the store holds, the page
 ```
 
 Skeleton beads create placeholder files at these paths (each drawing, each engine piece, each results view, each state slice) so later beads fill in a file instead of editing a shared one.
@@ -868,6 +872,36 @@ useUiOption(id: string, dflt = false): [boolean, (v: boolean) => void];   // web
 ```
 
 A preset's `options` sets the initial state of panel toggles, keyed by their `UI_IDS` ids: the six ids in `OPTION_BOOL_IDS` take `true`/`false`; `loss-mode` takes `"likelihood"`, `"total"` or `"mean"` (the readout mode). `parseFile` refuses, with one plain sentence each, a non-object, an unknown key, a non-boolean toggle and a bad `loss-mode`. The 1-D curve's axis is not an option. `val-points-toggle` (tinker-xe9; panel-controls, label "Validation points") is the one toggle that starts ON: the hollow validation points (and the `val` legend entry / key) on the 1-D and 2-D fit plots. `useUiOption`'s `dflt` is its default when the preset has no option, also when `show.ui` hides the control, so plain files and presets that do not list it are unchanged; `bias-variance-stage1` and `stage2` set it `false` and do not list it (no points, no toggle), stage 3 lists it (starts on). Semantics: the value is the toggle's state when the preset loads. If the control is shown the student can change it (the change is kept in the store, `optionEdits`, keyed to the preset object and `loadEpoch`, so a remount keeps it, while a new load, or undo/redo to a different preset, starts again from that preset's value); if `show.ui` hides it the preset's value stays fixed. Without `options` every toggle starts off, as before. `loss-mode` is applied once at load to the store's `lossMode` (a hidden mode still falls back as for `effectiveLossMode`); it is not restored by undo. `ActivePreset.options` carries the field and Save writes it back. Toggles that were component state (`FitPlot`, `FitPlot2D`, `LossCurves`, `TargetHistogram`, `LossCurve1D`) now read `useUiOption`.
+
+### Lessons (tinker-80n.2)
+
+A lesson is a React view over one preset. Lessons live in `web/src/lessons/<slug>/` with `index.tsx` default-exporting `defineLesson(...)`; adding the folder registers it (`lessons/registry.ts`, `import.meta.glob`, one chunk per lesson). A folder starting with `_` (`lessons/_test`) exists in the dev server and in tests, and in a build only with `VITE_TEST_LESSONS=1`, so students never meet it.
+
+```ts
+// lessons/kit/index.ts, the only thing outside its folder (and react) a lesson may import
+type LessonAnswer = { param: string; value: number; tol: number } | { loss: number; tol: number };
+type LessonDefinition = { slug: string; title: string; model: object; view: ComponentType; answer?: LessonAnswer };
+function defineLesson(l: LessonDefinition): LessonDefinition;     // throws on a bad slug
+function Split(p: { children; sizes?: (number | 'auto')[] }): ...; // side by side; one above the other in portrait
+function Stack(p: { children; sizes?: (number | 'auto')[] }): ...; // one above the other
+```
+
+`model` is a preset as a JSON object; it goes through `parseFile` and `loadParsed`, like a bundled preset. `answer.param` is the node id of a Weight or Bias (for the lesson check command). The definition can be imported in Node (no DOM needed).
+
+**Route.** `#/lesson/<slug>` (`Route` `{ kind: 'lesson'; slug }`). Anything under `#/lesson` is a lesson route, so a wrong slug gets a message and not the free canvas. Like a stage route it wins over `?preset=`. `App` draws `LessonPage` instead of the grid and still calls `useEngine()`. The hash is never cleared by the app: the lesson's model is loaded on entering the route and nothing in a lesson can undo past it.
+
+**The store** (`lessons/session.ts`, driven by `startRouting`, not by React). One model per page, so a lesson borrows the store:
+
+- *Entering* stops a running loop and sets the app's data aside: graph, preset, `show`, start values, undo and redo history, load epoch and panel toggles, the weights of the run (also those kept while the graph is invalid) with its seed, the CSV (its name and rows), pins, loss mode, speed, tab, grain and panel layout. `KEPT` in `session.ts` is the list, and `NOT_KEPT` names every other data field of the store with its reason; a new field must go in one of the two (type and test). The model loads with an **empty history** and a fresh run from the file's seed and `params` (`TrainSlice.freshRun`), so nothing left over shows through, and reload, back, forward and a second visit all start the lesson the same way. Lesson to lesson keeps what was first set aside.
+- *Leaving* (any other hash) puts it all back (`TrainSlice.saveRun` / `restoreRun`), then the route acts as usual (a stage route loads its stage as one undo step, unless it is already open). Weights, the seed and the undo of hand-set weights return; the loss history, step count and step log of the run do not, and the loop stays stopped.
+
+A lesson load that finishes after the student has left is dropped. So is a choice of the app's (a real dataset from the Data menu, a preset or file on one, a CSV URL) whose rows arrive while a lesson route is open. The landing page is unchanged.
+
+**The page.** No top bar, palette or training bar. Undo and redo keys work while the lesson's view is up (`useEditShortcuts`, one listener however many callers; Delete acts only on a canvas selection); they are off on the loading and message pages, where the store may hold work nobody can see. The stored theme applies and System still follows the OS; there is no toggle. Below the minimum size the usual notice shows. One plain sentence, never a blank page: unknown slug, a model that does not parse or cannot be trained, a chunk that fails to load (reload to retry), and a view that throws while rendering (errors in event handlers and effects' async work are not caught); each has an "All lectures" link, and any route change recovers.
+
+**Layout.** The page is one viewport high and never scrolls. `Split` and `Stack` cells can shrink to nothing (`min-width`/`min-height: 0`) and scroll inside themselves.
+
+**Import boundary** (lint rule `tinker/lesson-imports`). Files under `lessons/<slug>/` may import `react`, their own folder and `../kit` (the index only): static, type, re-export and dynamic imports, plus `import.meta.glob` (only `./` patterns that stay in the folder, no `base`) and `new URL(x, import.meta.url)`. `.js` and `.jsx` files are linted too. Test files are exempt.
 
 ## 13. Commands
 

@@ -1,0 +1,206 @@
+/**
+ * Opening and leaving lessons (CONTRACTS.md section 12, "Lessons"). A lesson borrows the store:
+ * opening one sets the app's own work aside and loads the lesson's model with an empty history;
+ * leaving puts the work back. Driven by the router (`routes/useRoute.ts`), not by React.
+ */
+import {
+  effectiveTab,
+  hasTable,
+  isRealSet,
+  loadRealSet,
+  parseFile,
+  saveCsvRegistry,
+} from '@tinker/core';
+import { create } from 'zustand';
+import { useStore, type Store } from '../state/store.js';
+import type { SavedRun } from '../state/trainSlice.js';
+import { loadParsed } from '../topbar/FileMenu.js';
+import type { LessonDefinition } from './kit/index.js';
+import { lessonLoader } from './registry.js';
+
+export type LessonState =
+  | { slug: string; key: number; status: 'loading' }
+  | { slug: string; key: number; status: 'ready'; lesson: LessonDefinition }
+  | { slug: string; key: number; status: 'failed'; message: string };
+
+export const useLessonStore = create<{ current: LessonState | null }>()(() => ({ current: null }));
+
+export const LOAD_FAILED = 'This lesson could not be loaded. Reload the page and try again.';
+export const unknownLesson = (slug: string): string => `There is no lesson called "${slug}".`;
+export const INVALID_MODEL = "This lesson's model is not valid: ";
+
+/** The app's own data, set aside while a lesson has the store and put back afterwards. */
+export const KEPT = [
+  'graph',
+  'past',
+  'future',
+  'pastPresets',
+  'futurePresets',
+  'pastShows',
+  'futureShows',
+  'pastStarts',
+  'futureStarts',
+  'canUndo',
+  'canRedo',
+  'loadEpoch',
+  'preset',
+  'show',
+  'startParams',
+  'promptDismissed',
+  'optionEdits',
+  'csvName',
+  'lossMode',
+  'speed',
+  'viewTab',
+  'grain',
+  'weightsOf',
+  'plotPrediction',
+  'pins',
+  'panelOrder',
+  'panelWeights',
+  'regionSizes',
+] as const satisfies readonly (keyof Store)[];
+
+type DataKey = {
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- every action
+  [K in keyof Store]: Store[K] extends Function ? never : K;
+}[keyof Store];
+
+/**
+ * The rest of the store's data, and why it is not set aside. A new field must be added here or to
+ * `KEPT` (the type and `test/lessons.test.tsx` both say so).
+ */
+export const NOT_KEPT: Record<Exclude<DataKey, (typeof KEPT)[number]>, string> = {
+  dataset: 'sampled again from graph.data',
+  dataInfo: 'sampled again from graph.data',
+  analysis: 'computed again from the graph',
+  trainIssue: 'computed again from the graph',
+  canTrain: 'computed again from the graph',
+  probIssue: 'computed again from the graph and weights',
+  liveLoss: 'computed again from the graph and weights',
+  exampleStats: 'computed again from the graph and weights',
+  host: 'published from the weights of the run, which saveRun keeps',
+  diverged: 'kept by saveRun',
+  engineStatus: 'belongs to the one engine, not to a graph',
+  running: 'the loop is stopped on entering and leaving',
+  step: 'the loss history of the run is not kept',
+  trainLoss: 'the loss history of the run is not kept',
+  valLoss: 'the loss history of the run is not kept',
+  history: 'the loss history of the run is not kept',
+  best: 'the loss history of the run is not kept',
+  stepLog: 'the loss history of the run is not kept',
+  error: 'a passing notice',
+  selection: 'cleared on entering and leaving',
+  fresh: 'a 300 ms fade-in',
+  handEdits: 'a counter of hand edits; only its changes are read',
+};
+
+let held: {
+  state: Pick<Store, (typeof KEPT)[number]>;
+  run: SavedRun;
+  restoreCsv: () => void;
+} | null = null;
+let generation = 0;
+
+function setAside(): void {
+  const s = useStore.getState();
+  const state = Object.fromEntries(KEPT.map((k) => [k, s[k]])) as Pick<
+    Store,
+    (typeof KEPT)[number]
+  >;
+  held = { state, run: s.saveRun(), restoreCsv: saveCsvRegistry() };
+}
+
+function putBack(): void {
+  if (!held) return;
+  const { state, run, restoreCsv } = held;
+  held = null;
+  useStore.getState().pause();
+  restoreCsv(); // before the graph, whose data may be sampled from it
+  useStore.setState({ ...state, selection: null, error: null });
+  useStore.getState().restoreRun(run);
+}
+
+/** Loads the model into the store as a new page: empty history, the file's seed and start values. */
+function loadModel(file: Parameters<typeof loadParsed>[0]): string | null {
+  useStore.getState().pause();
+  if (held)
+    held.restoreCsv(); // from one lesson to another: not the first one's table
+  else setAside();
+  useStore.setState({ lossMode: 'mean' }); // a preset's `loss-mode` option overrides it
+  const r = loadParsed(file);
+  if (!r.ok) return r.message ?? 'The file could not be opened.';
+  const s = useStore.getState();
+  if (!s.analysis.trainable) {
+    return s.analysis.issues[0]?.message ?? 'The graph cannot be trained.';
+  }
+  // Undo must never leave the lesson.
+  useStore.setState({
+    past: [],
+    future: [],
+    pastPresets: [],
+    futurePresets: [],
+    pastShows: [],
+    futureShows: [],
+    pastStarts: [],
+    futureStarts: [],
+    canUndo: false,
+    canRedo: false,
+    pins: [],
+    optionEdits: null,
+    weightsOf: null,
+    selection: null,
+    plotPrediction: null,
+    grain: 'layer',
+    viewTab: effectiveTab(s.show?.tab ?? 'model', s.show?.ui),
+  });
+  // Weights left over under the same node ids must not show through.
+  useStore.getState().freshRun();
+  return r.message;
+}
+
+/** Shows the lesson `slug`. A later call (or `closeLesson`) makes a slower load give up. */
+export async function openLesson(slug: string): Promise<void> {
+  const key = ++generation;
+  const fail = (message: string) =>
+    useLessonStore.setState({ current: { slug, key, status: 'failed', message } });
+  useLessonStore.setState({ current: { slug, key, status: 'loading' } });
+  useStore.getState().pause();
+  const loader = lessonLoader(slug);
+  if (!loader) return void fail(unknownLesson(slug));
+  try {
+    const lesson = (await loader()).default;
+    if (key !== generation) return;
+    const parsed = parseFile(lesson.model);
+    if (!parsed.ok) return void fail(INVALID_MODEL + parsed.error);
+    const { set } = parsed.file.graph.data;
+    if (isRealSet(set) && set !== 'csv' && !hasTable(set)) {
+      await loadRealSet(set);
+      if (key !== generation) return;
+    }
+    const problem = loadModel(parsed.file);
+    if (problem) return void fail(INVALID_MODEL + problem);
+    useLessonStore.setState({ current: { slug, key, status: 'ready', lesson } });
+  } catch (e) {
+    console.error(e);
+    if (key === generation) fail(LOAD_FAILED);
+  }
+}
+
+/** Leaves the lesson, if any, and gives the app its own work back. */
+export function closeLesson(): void {
+  generation += 1;
+  // The view goes first, so it never renders the app's own graph.
+  useLessonStore.setState({ current: null });
+  putBack();
+}
+
+/** Keeps the open lesson in step with the route's slug (null: not a lesson route). */
+export function syncLesson(slug: string | null): void {
+  const current = useLessonStore.getState().current;
+  if (slug === null) {
+    if (current || held) closeLesson();
+  } else if (current?.slug !== slug) {
+    void openLesson(slug);
+  }
+}
