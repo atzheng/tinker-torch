@@ -32,30 +32,33 @@ export function hashSkipsPreset(hash: string): boolean {
  * over a lesson's. Returns a stop function.
  */
 export function startRouting(): () => void {
-  let armed = false;
+  // The stage that is loaded under the route naming it. Kept by name, not as a flag: a store update
+  // (a training frame) can see the next stage's hash before its hashchange event is delivered.
+  let armedFor: string | null = null;
   const step = (mayLoad: boolean) => {
     const route = parseRoute(window.location.hash);
     const name = routePreset(route);
     const title = useStore.getState().preset?.title ?? null;
-    const r = routeStep(route, name !== null && title === presetTitle(name), armed);
-    armed = r.armed;
+    const matches = name !== null && title === presetTitle(name);
+    const r = routeStep(route, matches, name !== null && armedFor === name);
+    armedFor = r.armed ? name : null;
     if (r.clear) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } else if (r.load && mayLoad && name) {
       loadBundled(name);
-      // A preset on a real dataset loads asynchronously: it arms once its title shows up.
-      armed = (useStore.getState().preset?.title ?? null) === presetTitle(name);
+      // The store subscription arms it once its title shows up (at once, or later for a preset
+      // on a real dataset, which loads asynchronously).
     }
   };
   const onHash = () => {
     const route = parseRoute(window.location.hash);
-    if (route.kind === 'lesson') armed = false;
     syncLesson(route.kind === 'lesson' ? route.slug : null);
     step(true);
   };
+  // Subscribed first, so a stage loaded at start arms here as it does later.
+  const unsub = useStore.subscribe(() => step(false));
   onHash();
   window.addEventListener('hashchange', onHash);
-  const unsub = useStore.subscribe(() => step(false));
   return () => {
     window.removeEventListener('hashchange', onHash);
     unsub();
