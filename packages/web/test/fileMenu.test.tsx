@@ -121,13 +121,13 @@ test("the file's train.seed becomes the run seed, with or without weights", () =
   // The current graph has another lin1 width, so loading re-initialises lin1 from the run seed.
   const lin1W = (fileSeed: number, currentSeed: number): string => {
     s().loadGraph(withLin1(initialGraph(), 2));
-    s().setRunSeed(currentSeed);
+    for (let i = 0; i < currentSeed; i++) s().reset(); // the run seed differs between calls
     doc.graph.train.seed = fileSeed;
     loadText(JSON.stringify(doc));
     return JSON.stringify(Array.from(s().host?.lin1?.W ?? []));
   };
   const a = lin1W(4242, 1);
-  expect(lin1W(4242, 99)).toBe(a);
+  expect(lin1W(4242, 3)).toBe(a);
   expect(lin1W(4243, 1)).not.toBe(a);
 });
 
