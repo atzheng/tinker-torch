@@ -11,7 +11,7 @@ function View() {
           min={15}
           max={55}
           step={0.1}
-          misses
+          misses="arcs"
           title="Deliveries"
           label="Delivery time (minutes)"
         />
@@ -19,6 +19,7 @@ function View() {
           param="bias"
           range={[15, 55]}
           exploredOnly
+          underNumberLine
           title="Average loss against $\hat y$"
         />
       </Stack>

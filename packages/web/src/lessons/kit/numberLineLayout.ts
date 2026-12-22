@@ -1,4 +1,48 @@
-/** Pure placing of the `NumberLine`'s dots. No DOM. */
+/** Pure layout of the `NumberLine`: its x axis, shared with a `LossCurve` under it, and its dots. */
+import { niceTicks } from '../../plot/axes.js';
+import { cleanFloat, decimalsOf } from './values.js';
+
+/**
+ * Space left and right of the axis. A `LossCurve underNumberLine` takes the same, so this holds its
+ * y title and tick labels (at most 7 characters, see `formatTick`).
+ */
+export const AXIS_SIDE = 64;
+/** Up to this many rows the dots have numbers beside them. */
+export const NUMBERS_UP_TO = 60;
+/** A little over the width of one character of a number or tick label. */
+const CHAR_W = 7;
+/** From a dot's centre to its number, at the largest radius. */
+const NUMBER_OFFSET = 10;
+
+/**
+ * `AXIS_SIDE`, or more where the number beside a dot at an end is longer. It depends on the target
+ * values alone, so the `NumberLine` and the curve under it always agree.
+ */
+export function axisSide(values: ArrayLike<number>): number {
+  let side = AXIS_SIDE;
+  if (values.length <= NUMBERS_UP_TO) {
+    for (let i = 0; i < values.length; i++) {
+      const text = String(cleanFloat(values[i] as number));
+      side = Math.max(side, NUMBER_OFFSET + text.length * CHAR_W);
+    }
+  }
+  return side;
+}
+
+/** Round ticks with as many decimals as their spacing needs, few enough not to run together. */
+export function axisTicks(min: number, max: number, width: number): { at: number; text: string }[] {
+  for (let count = Math.min(10, Math.floor(width / 60)); ; count--) {
+    const at = niceTicks(min, max, Math.max(1, count));
+    const [a, b] = at;
+    const d = a === undefined || b === undefined ? undefined : decimalsOf(cleanFloat(b - a));
+    const ticks = at.map((t) => ({
+      at: t,
+      text: d === undefined ? String(cleanFloat(t)) : t.toFixed(d),
+    }));
+    const widest = Math.max(0, ...ticks.map((t) => t.text.length)) * CHAR_W + 8;
+    if (count <= 1 || widest * ticks.length <= width) return ticks;
+  }
+}
 
 export type DotPlace = {
   /** Index in the values given. */
