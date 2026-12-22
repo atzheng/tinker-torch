@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { deleteEdge, deleteNode, parsePort, removePrediction } from '@tinker/core';
-import { pinRolesNow, uiShown } from '../state/disclosure.js';
+import { canvasDraws, pinRolesNow, uiShown } from '../state/disclosure.js';
 import { lockedIds } from '../state/locks.js';
 import { selectionDrawnOn } from '../state/selectionTab.js';
 import { useStore } from '../state/store.js';
@@ -9,10 +9,12 @@ import { edgeIndexOf } from './pure.js';
 
 /** Delete the selected piece or wire through the undo history; a refused edit shows its toast. */
 export function deleteSelection(): void {
-  const { graph, selection, apply, select, dataset, viewTab, show } = useStore.getState();
+  const state = useStore.getState();
+  const { graph, selection, apply, select, dataset } = state;
   if (!selection) return;
-  // Only what the tab on screen draws can be deleted (the Code tab draws none).
-  if (!selectionDrawnOn(selection, graph, analyseWithTrees(graph, dataset), viewTab, show?.ui)) {
+  // Only what the canvas on screen draws can be deleted (the Code tab draws none).
+  const { tab, ui } = canvasDraws(state);
+  if (!selectionDrawnOn(selection, graph, analyseWithTrees(graph, dataset), tab, ui)) {
     return;
   }
   if (selection.kind === 'node') {

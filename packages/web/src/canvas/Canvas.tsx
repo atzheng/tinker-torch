@@ -191,6 +191,8 @@ export function Canvas({ bare = false }: { bare?: boolean } = {}) {
   const fresh = useStore((s) => s.fresh);
   const [previewGroup, setPreviewGroup] = useState(false);
   useEditShortcuts();
+  const mountBareCanvas = useStore((s) => s.mountBareCanvas);
+  useEffect(() => (bare ? mountBareCanvas() : undefined), [bare, mountBareCanvas]);
   useEffect(() => () => dnd.cancel(), []); // unmounted mid-drag: leave no preview
   useEffect(() => () => dnd.arm(null), []);
   // Tap-to-add ends when the ground moves under it: any graph change (edit, undo, redo, preset or
