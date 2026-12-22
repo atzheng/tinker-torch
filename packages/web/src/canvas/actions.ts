@@ -33,9 +33,13 @@ export function deleteSelection(): void {
   if (apply(deleteEdge(graph, i, { locked: lockedIds() })).ok) select(null);
 }
 
-/** Whether keyboard shortcuts should leave this event target to the browser (typing in a field). */
+/**
+ * Whether keyboard shortcuts should leave this event target to the browser (typing in a field).
+ * A radio button holds no text: undo must work right after choosing one.
+ */
 function isEditable(t: EventTarget | null): boolean {
   if (!(t instanceof HTMLElement)) return false;
+  if (t instanceof HTMLInputElement && t.type === 'radio') return false;
   return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
