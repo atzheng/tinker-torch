@@ -2,6 +2,9 @@
 
 .tk-tex {
   white-space: nowrap;
+  /* Panel headings are uppercase; maths must not be (p and P are different names). */
+  text-transform: none;
+  letter-spacing: normal;
 }
 /* KaTeX defaults to 1.21em; keep it at the surrounding size so labels match the text beside them. */
 .tk-tex .katex {
