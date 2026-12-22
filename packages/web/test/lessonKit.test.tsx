@@ -58,7 +58,6 @@ beforeEach(() => {
   if (!parsed.ok) throw new Error(parsed.error);
   loadParsed(parsed.file);
   useStore.setState({ past: [], future: [], canUndo: false, canRedo: false });
-  s().freshRun();
 });
 afterEach(() => unmount());
 
