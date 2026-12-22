@@ -1,4 +1,4 @@
-/* global window, document, getComputedStyle, requestAnimationFrame, URL, setTimeout */
+/* global window, document, HTMLElement, getComputedStyle, requestAnimationFrame, URL, setTimeout */
 // The browser half of `pnpm lesson check`: open the lesson in Chrome, watch for errors and page
 // scroll, take the screenshots and check the answer. Functions given to `evaluate` run in the page.
 import { join } from 'node:path';
@@ -102,7 +102,22 @@ const inspect = (page) =>
         if (css.position === 'absolute' && css.overflow === 'hidden' && tiny) return null;
         const positioned = css.position !== 'static' || css.transform !== 'none';
         if (skipStatic && positioned) skipStatic = false;
-        // A box never clips itself, and not an absolute child of a box it is positioned outside.
+        // The element's own hidden overflow: its content against its box. Images, canvases and
+        // fields clip their content as a matter of course.
+        if (
+          a === el &&
+          a instanceof HTMLElement &&
+          !/^(IMG|CANVAS|VIDEO|INPUT|SELECT|TEXTAREA)$/.test(a.tagName)
+        ) {
+          const hides = (v) => v === 'hidden' || v === 'clip';
+          if (
+            (hides(css.overflowX) && a.scrollWidth - a.clientWidth > 3) ||
+            (hides(css.overflowY) && a.scrollHeight - a.clientHeight > 3)
+          ) {
+            return 'by its own hidden overflow';
+          }
+        }
+        // Not an absolute child of a box it is positioned outside.
         if (a !== el && !skipStatic && !fixed) {
           const b = a.getBoundingClientRect();
           const x0 = b.left + a.clientLeft;
@@ -461,7 +476,13 @@ async function checkView(browser, view, { url, dir, answer, interact, problem, s
     await settle(page);
     await look(' after moving the Dials');
   }
-  if (answer && result.loaded && (await lessonMessage(page)).length === 0) {
+  const [stopped] = answer && result.loaded ? await lessonMessage(page) : [];
+  if (stopped) {
+    result.answer = {
+      ok: null,
+      reason: `the lesson stopped while the Dials were being moved ("${oneLine(stopped)}")`,
+    };
+  } else if (answer && result.loaded) {
     stage('checking the answer');
     try {
       result.answer = await ('param' in answer ? checkParamAnswer : checkLossAnswer)(page, answer);
@@ -508,7 +529,11 @@ export async function checkInBrowser(browser, { url, dir, answer, stage }) {
         stage,
       }).catch((e) => {
         problemIn(view.name)(`the check stopped: ${oneLine(e.message, 200)}`);
-        return { shot: null, answer: null, loaded: false };
+        return {
+          shot: null,
+          answer: answer && { ok: null, reason: 'the check of the page stopped (see above)' },
+          loaded: false,
+        };
       }),
     ),
   );

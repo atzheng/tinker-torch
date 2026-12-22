@@ -16,6 +16,7 @@ export default {
     messages: {
       outside:
         "A lesson may import only react, its own folder and the kit ('../kit'), not '{{name}}'.",
+      test: "A lesson may not import a test file ('{{name}}'): test files may import anything.",
       computed: 'A lesson may only name a module or file with a plain string.',
       glob: "A lesson may only call import.meta.glob on './' patterns inside its own folder.",
     },
@@ -36,6 +37,11 @@ export default {
       }
       const name = source.value;
       if (name === 'react') return;
+      // Test files are exempt from this rule, so importing one would open the boundary.
+      if (/\.test(\.[cm]?[jt]sx?)?$/.test(name.split('?')[0])) {
+        context.report({ node: source, messageId: 'test', data: { name } });
+        return;
+      }
       if (name.startsWith('.')) {
         const to = resolve(dirname(context.filename), name.split('?')[0]);
         if (to.startsWith(own) || kitEntries.includes(to)) return;

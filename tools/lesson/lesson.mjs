@@ -65,7 +65,9 @@ function guard() {
   process.on('uncaughtException', crash);
   process.on('unhandledRejection', crash);
   setTimeout(() => {
-    say(`FAIL timeout: not finished after ${TIMEOUT_S} s, while ${stage} (does the lesson hang?)`);
+    say(
+      `FAIL timeout: not finished after ${TIMEOUT_S} s, in the step "${stage}"; a busy machine or a hanging lesson can cause this, and LESSON_CHECK_TIMEOUT (seconds) raises the limit`,
+    );
     void end(1);
   }, TIMEOUT_S * 1000).unref();
 }
@@ -76,7 +78,7 @@ function watchdog() {
     `const { writeSync } = require('node:fs');
      const { workerData: ms } = require('node:worker_threads');
      setTimeout(() => {
-       writeSync(1, 'FAIL timeout: the lesson blocked Node while being imported (an endless loop?)\\n');
+       writeSync(1, 'FAIL timeout: not finished in the step "loading the lesson in Node"; a busy machine or a hanging lesson can cause this, and LESSON_CHECK_TIMEOUT (seconds) raises the limit\\n');
        process.kill(process.pid, 'SIGKILL');
      }, ms);`,
     { eval: true, workerData: TIMEOUT_S * 1000 },

@@ -50,6 +50,17 @@ test('a lesson may import nothing else', async () => {
     expect(await errors(code), code).toBe(1);
 }, 30000);
 
+test('a lesson may not import a test file, which may import anything', async () => {
+  for (const code of [
+    "import { useStore } from './x.test.js';",
+    "import type { Store } from './parts/x.test';",
+    "export * from './x.test.ts';",
+    "const a = () => import('./x.test.mjs');",
+    "type S = import('./x.test.tsx').Store;",
+  ])
+    expect(await errors(code), code).toBe(1);
+}, 30000);
+
 test('globs and asset URLs inside the own folder are fine', async () => {
   const ok = [
     "const m = import.meta.glob(['./parts/*.ts', '!./parts/b.ts']);",
