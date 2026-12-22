@@ -18,8 +18,18 @@ const katexWoff2Only: Plugin = {
   },
 };
 
+/**
+ * Node 25+ defines its own `localStorage` global (undefined without a storage file), which hides
+ * jsdom's in the tests. Older Node versions may not know the flag, so pass it only where needed.
+ */
+const testExecArgv =
+  Number(process.versions.node.split('.')[0]) >= 25 ? ['--no-experimental-webstorage'] : [];
+
 export default defineConfig({
   plugins: [react(), katexWoff2Only],
   server: { port: 5173, strictPort: true },
-  test: { include: ['test/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'] },
+  test: {
+    include: ['test/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
+    execArgv: testExecArgv,
+  },
 });
