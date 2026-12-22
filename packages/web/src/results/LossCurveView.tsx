@@ -18,6 +18,7 @@ import {
   yRange,
   type Visited,
 } from '../plot/lossCurve1d.js';
+import type { Explored } from '../state/explored.js';
 import { useStore } from '../state/store.js';
 import { plainMixed } from '../state/nodeNames.js';
 import styles from './Results.module.css';
@@ -99,6 +100,7 @@ export function LossCurveView({
   param,
   hostKey,
   runKey,
+  kept,
   title,
   lossName,
   xLabel,
@@ -113,6 +115,8 @@ export function LossCurveView({
   hostKey: object;
   /** The visited values start afresh when this changes (or the parameter, or on a Reset). */
   runKey: unknown;
+  /** The app's record of the visited values and range; it outlives the panel. */
+  kept?: () => Explored | undefined;
   title: ReactNode;
   lossName: string;
   /** Text with `$...$` for the x axis. */
@@ -158,10 +162,16 @@ export function LossCurveView({
     t.key = param.key;
     t.runKey = runKey;
     t.step = step;
-    t.visited = visit(t.visited, cur);
     // A new value by itself is a point; `onStroke` joins the ones passed through.
     t.pieces = addPiece(t.pieces, cur, cur);
-    if (t.visited) t.range = nextAxisRange(t.range, t.visited, cur);
+    const k = kept?.();
+    if (k) {
+      t.visited = k.visited;
+      t.range = k.range;
+    } else {
+      t.visited = visit(t.visited, cur);
+      if (t.visited) t.range = nextAxisRange(t.range, t.visited, cur);
+    }
   }
   const { visited, pieces } = t;
   const node = param.axis.node;
